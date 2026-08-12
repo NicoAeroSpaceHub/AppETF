@@ -396,7 +396,6 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
         <div class="table-toolbar">
           <div class="panel-title" style="margin:0;">Univers d'ETF filtré</div>
           <div style="display:flex;align-items:center;gap:10px;position:relative;">
-            <div class="count" id="resultCount">— résultats</div>
             <button class="filter-toggle" style="display:inline-flex;" onclick="toggleColumnPicker()">⚙ Colonnes</button>
             <div id="columnPicker" class="col-picker"></div>
           </div>
@@ -410,13 +409,32 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
           <div class="count" id="yahooStatus" style="flex-basis:100%;">Aucune donnée pré-remplie : tant que vous n'avez pas cliqué sur "Actualiser", TER/encours/rendement/volatilité affichent "—" (rien n'est inventé). Si cette page est servie par son propre backend (ex. déployée sur Render), laissez le champ Backend vide. Sinon, renseignez son URL (ex. http://localhost:8000 ou https://votre-backend.onrender.com). Le premier appel après une période d'inactivité peut prendre jusqu'à une minute (le service gratuit "se réveille").</div>
         </div>
         <div class="note" style="margin-bottom:8px;">Astuce : cliquez sur le nom d'un fonds pour voir son cours dans le temps (onglet Graphique).</div>
-        <div class="table-scroll" id="tableScrollWrap">
+
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <span style="font-size:12.5px;font-weight:600;color:var(--teal);">● Fonds avec données live</span>
+          <div class="count" id="resultCountLive" style="margin:0;">— résultats</div>
+        </div>
+        <div class="table-scroll" id="tableScrollWrapLive">
           <table>
-            <thead id="tableHead"></thead>
-            <tbody id="tableBody"></tbody>
+            <thead id="tableHeadLive"></thead>
+            <tbody id="tableBodyLive"></tbody>
           </table>
         </div>
-        <input type="range" id="tableHScroll" class="h-scroll-slider" min="0" max="0" value="0" step="1" oninput="document.getElementById('tableScrollWrap').scrollLeft = this.value;" title="Faire défiler le tableau horizontalement">
+        <input type="range" id="tableHScrollLive" class="h-scroll-slider" min="0" max="0" value="0" step="1" oninput="document.getElementById('tableScrollWrapLive').scrollLeft = this.value;" title="Faire défiler le tableau horizontalement">
+
+        <div style="display:flex;align-items:center;gap:8px;margin:18px 0 4px;">
+          <span style="font-size:12.5px;font-weight:600;color:var(--text-faint);">○ Fonds sans données trouvées</span>
+          <div class="count" id="resultCountNotLive" style="margin:0;">— résultats</div>
+        </div>
+        <div class="note" style="margin-bottom:8px;">Pas de cours récupérés via Yahoo Finance pour l'instant : ces fonds ne peuvent rien calculer, donc ne peuvent pas être sélectionnés. Cliquez sur "Actualiser depuis le backend" — ceux qui réussissent basculent automatiquement dans le tableau ci-dessus.</div>
+        <div class="table-scroll" id="tableScrollWrapNotLive">
+          <table>
+            <thead id="tableHeadNotLive"></thead>
+            <tbody id="tableBodyNotLive"></tbody>
+          </table>
+        </div>
+        <input type="range" id="tableHScrollNotLive" class="h-scroll-slider" min="0" max="0" value="0" step="1" oninput="document.getElementById('tableScrollWrapNotLive').scrollLeft = this.value;" title="Faire défiler le tableau horizontalement">
+
         <div class="fund-cards" id="fundCards"></div>
         <div class="tray" id="selectionTray"></div>
       </div>
@@ -567,10 +585,11 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
 
     <div class="panel" id="riskAnalysisPanel" style="display:none;">
       <div class="panel-title">Analyse du risque du portefeuille</div>
+      <div id="riskAnalysisExcludedNote"></div>
 
       <div style="margin-bottom:20px;">
         <div style="font-size:12.5px;font-weight:600;margin-bottom:4px;">Matrice de corrélation</div>
-        <div class="note" style="margin-bottom:10px;">Calculée à partir des cours réels sur la même période que l'optimisation. Deux fonds très corrélés (proche de 1, rouge) apportent peu de diversification l'un par rapport à l'autre, même s'ils portent des noms différents.</div>
+        <div class="note" style="margin-bottom:10px;">Calculée à partir des cours réels sur la même période que l'optimisation. Triangle inférieur uniquement (l'information est symétrique). <span style="color:#5caaf2;">Bleu</span> = décorrélé (utile pour diversifier), <span style="color:#2fd7b3;">vert</span> = neutre, <span style="color:#f2617a;">rouge</span> = très corrélé (peu de diversification apportée).</div>
         <div class="table-scroll" id="corrMatrixWrap"></div>
       </div>
 
@@ -638,7 +657,7 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
         </select>
       </div>
       <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-dim);margin-bottom:10px;">
-        <input type="checkbox" class="chk" id="portfolioShowComponents" onchange="renderPortfolioHistoryChart()"> Superposer les fonds individuels qui composent le portefeuille
+        <input type="checkbox" class="chk" id="portfolioShowComponents" onchange="renderPortfolioHistoryChart()"> Superposer les fonds individuels effectivement présents dans le portefeuille optimal (poids non nul)
       </label>
       <div id="portfolioHistoryWrap"><div class="placeholder">Lancez l'optimisation ci-dessus pour voir la simulation.</div></div>
       <div class="results-grid" id="portfolioExtraStats" style="display:none;margin-top:14px;">
@@ -784,9 +803,11 @@ let CAT_COLORS = {
 };
 function refreshCategoriesUI(){
   CATS = [...new Set(ASSETS.map(a=>a.category))];
-  let paletteIdx = 0;
+  // Ne repart JAMAIS de 0 : sinon chaque nouvelle catégorie ajoutée reçoit
+  // la même première couleur de la palette de secours (bug corrigé ici).
+  let usedFallbackCount = Object.values(CAT_COLORS).filter(c=>FALLBACK_PALETTE.includes(c)).length;
   CATS.forEach(cat=>{
-    if(!CAT_COLORS[cat]){ CAT_COLORS[cat] = FALLBACK_PALETTE[paletteIdx % FALLBACK_PALETTE.length]; paletteIdx++; }
+    if(!CAT_COLORS[cat]){ CAT_COLORS[cat] = FALLBACK_PALETTE[usedFallbackCount % FALLBACK_PALETTE.length]; usedFallbackCount++; }
   });
 }
 function loadCustomETFs(){
@@ -996,59 +1017,77 @@ function sortAssets(list){
 function renderTable(){
   referenceCloseDate = computeReferenceCloseDate();
   const list = sortAssets(filteredAssets());
-  const activeCols = COLUMN_DEFS.filter(c=>state.columns.has(c.id));
+  const activeCols = COLUMN_DEFS.filter(c=>state.columns.has(c.id) && c.id!=='source'); // colonne "Source" redondante : le tableau dans lequel se trouve la ligne le dit déjà
 
-  const thead = document.getElementById('tableHead');
-  let headHtml = '<tr><th></th><th data-sort="name">ETF</th>';
-  activeCols.forEach(c=>{ headHtml += `<th ${c.sortKey?`data-sort="${c.sortKey}"`:''}>${c.label}</th>`; });
-  headHtml += '<th></th></tr>';
-  thead.innerHTML = headHtml;
-  thead.querySelectorAll('th[data-sort]').forEach(th=>{
-    th.classList.toggle('sorted', th.getAttribute('data-sort')===state.sort.key);
-    th.addEventListener('click', ()=>{
-      const key = th.getAttribute('data-sort');
-      if(state.sort.key===key) state.sort.dir *= -1; else state.sort = {key, dir:-1};
-      renderTable();
+  const liveList = list.filter(isFundLive);
+  const notLiveList = list.filter(a=>!isFundLive(a));
+
+  // Un fonds qui n'a (plus) de données live ne peut rien calculer : on le
+  // désélectionne automatiquement s'il l'était (ex. après un échec d'actualisation).
+  let deselected = false;
+  notLiveList.forEach(a=>{ if(state.selected.has(a.id)){ state.selected.delete(a.id); deselected = true; } });
+
+  function buildHead(theadId, sortable){
+    const thead = document.getElementById(theadId);
+    let headHtml = '<tr><th></th><th data-sort="name">ETF</th>';
+    activeCols.forEach(c=>{ headHtml += `<th ${c.sortKey?`data-sort="${c.sortKey}"`:''}>${c.label}</th>`; });
+    headHtml += '<th></th></tr>';
+    thead.innerHTML = headHtml;
+    thead.querySelectorAll('th[data-sort]').forEach(th=>{
+      th.classList.toggle('sorted', th.getAttribute('data-sort')===state.sort.key);
+      th.addEventListener('click', ()=>{
+        const key = th.getAttribute('data-sort');
+        if(state.sort.key===key) state.sort.dir *= -1; else state.sort = {key, dir:-1};
+        renderTable();
+      });
     });
-  });
+  }
+  buildHead('tableHeadLive');
+  buildHead('tableHeadNotLive');
 
-  const tbody = document.getElementById('tableBody');
-  tbody.innerHTML = '';
-  document.getElementById('resultCount').textContent = list.length + ' résultat' + (list.length>1?'s':'');
-
-  list.forEach(a=>{
-    const tr = document.createElement('tr');
-    tr.className = state.selected.has(a.id) ? 'selected' : '';
-    let rowHtml = `<td class="checkbox-cell"><input type="checkbox" class="chk" ${state.selected.has(a.id)?'checked':''} data-id="${a.id}"></td>`;
-    rowHtml += `<td><div class="name-cell"><b class="fund-link" data-open-chart="${a.id}" title="Voir le cours dans le temps">${a.name}</b><span class="isin">${a.isin} · ${a.index}</span></div></td>`;
-    activeCols.forEach(c=>{ rowHtml += `<td>${c.render(a)}</td>`; });
-    rowHtml += `<td class="checkbox-cell">${a.custom ? `<button class="tray-chip button" style="border:none;background:none;color:var(--text-faint);cursor:pointer;font-size:15px;" title="Retirer cet ETF ajouté manuellement" onclick="removeCustomETF('${a.id}')">×</button>` : ''}</td>`;
-    tr.innerHTML = rowHtml;
-    tbody.appendChild(tr);
-  });
-
-  tbody.querySelectorAll('.chk').forEach(chk=>{
-    chk.addEventListener('change', e=>{
-      const id = e.target.getAttribute('data-id');
-      if(e.target.checked) state.selected.add(id); else state.selected.delete(id);
-      renderTable(); renderTray(); renderCompare(); resetResults();
+  function buildBody(tbodyId, rows, selectable){
+    const tbody = document.getElementById(tbodyId);
+    tbody.innerHTML = '';
+    rows.forEach(a=>{
+      const tr = document.createElement('tr');
+      tr.className = state.selected.has(a.id) ? 'selected' : '';
+      const chk = selectable
+        ? `<input type="checkbox" class="chk" ${state.selected.has(a.id)?'checked':''} data-id="${a.id}">`
+        : `<input type="checkbox" class="chk" disabled title="Aucune donnée disponible : ce fonds ne peut pas être sélectionné">`;
+      let rowHtml = `<td class="checkbox-cell">${chk}</td>`;
+      rowHtml += `<td><div class="name-cell"><b class="fund-link" data-open-chart="${a.id}" title="Voir le cours dans le temps">${a.name}</b><span class="isin">${a.isin} · ${a.index}</span></div></td>`;
+      activeCols.forEach(c=>{ rowHtml += `<td>${c.render(a)}</td>`; });
+      rowHtml += `<td class="checkbox-cell">${a.custom ? `<button class="tray-chip button" style="border:none;background:none;color:var(--text-faint);cursor:pointer;font-size:15px;" title="Retirer cet ETF ajouté manuellement" onclick="removeCustomETF('${a.id}')">×</button>` : ''}</td>`;
+      tr.innerHTML = rowHtml;
+      tbody.appendChild(tr);
     });
-  });
-  tbody.querySelectorAll('[data-open-chart]').forEach(el=>{
-    el.addEventListener('click', ()=>{
-      addFundToChart(el.getAttribute('data-open-chart'));
-      switchPage('graphique');
+    tbody.querySelectorAll('.chk:not([disabled])').forEach(chkEl=>{
+      chkEl.addEventListener('change', e=>{
+        const id = e.target.getAttribute('data-id');
+        if(e.target.checked) state.selected.add(id); else state.selected.delete(id);
+        renderTable(); renderTray(); renderCompare(); resetResults();
+      });
     });
-  });
+    tbody.querySelectorAll('[data-open-chart]').forEach(el=>{
+      el.addEventListener('click', ()=>{
+        addFundToChart(el.getAttribute('data-open-chart'));
+        switchPage('graphique');
+      });
+    });
+  }
+  buildBody('tableBodyLive', liveList, true);
+  buildBody('tableBodyNotLive', notLiveList, false);
 
-  // --- Cartes (vue mobile) : mêmes données, mêmes interactions, mise en
-  // page verticale qui tient dans la largeur de l'écran sans défilement.
-  const cardCols = activeCols.filter(c => c.id!=='category' && c.id!=='source');
+  document.getElementById('resultCountLive').textContent = liveList.length + ' résultat' + (liveList.length>1?'s':'');
+  document.getElementById('resultCountNotLive').textContent = notLiveList.length + ' résultat' + (notLiveList.length>1?'s':'') + (deselected ? ' (désélection automatique de fonds sans données)' : '');
+
+  // --- Cartes (vue mobile, actuellement désactivées mais gardées à jour) ---
+  const cardCols = COLUMN_DEFS.filter(c=>state.columns.has(c.id) && c.id!=='category' && c.id!=='source');
   const cardsEl = document.getElementById('fundCards');
   cardsEl.innerHTML = list.map(a=>`
     <div class="fund-card ${state.selected.has(a.id)?'selected':''}">
       <div class="fund-card-top">
-        <input type="checkbox" class="chk" data-id="${a.id}" ${state.selected.has(a.id)?'checked':''}>
+        <input type="checkbox" class="chk" data-id="${a.id}" ${state.selected.has(a.id)?'checked':''} ${isFundLive(a)?'':'disabled title="Aucune donnée disponible"'}>
         <div class="fund-card-name">
           <b data-open-chart="${a.id}">${a.name}</b>
           <span class="isin">${a.isin} · ${a.index}</span>
@@ -1065,7 +1104,7 @@ function renderTable(){
     </div>
   `).join('') || '<div class="placeholder">Aucun résultat pour ces filtres.</div>';
 
-  cardsEl.querySelectorAll('.chk').forEach(chk=>{
+  cardsEl.querySelectorAll('.chk:not([disabled])').forEach(chk=>{
     chk.addEventListener('change', e=>{
       const id = e.target.getAttribute('data-id');
       if(e.target.checked) state.selected.add(id); else state.selected.delete(id);
@@ -1081,14 +1120,15 @@ function renderTable(){
 
   renderTray();
   renderCompare();
-  syncTableHScroll();
+  syncTableHScroll('tableScrollWrapLive', 'tableHScrollLive');
+  syncTableHScroll('tableScrollWrapNotLive', 'tableHScrollNotLive');
 }
 
 /* Slider horizontal pour naviguer dans le tableau (utile sur mobile où le
    défilement tactile natif n'est pas toujours évident à découvrir). */
-function syncTableHScroll(){
-  const wrap = document.getElementById('tableScrollWrap');
-  const slider = document.getElementById('tableHScroll');
+function syncTableHScroll(wrapId, sliderId){
+  const wrap = document.getElementById(wrapId);
+  const slider = document.getElementById(sliderId);
   if(!wrap || !slider) return;
   const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
   slider.max = maxScroll;
@@ -1096,11 +1136,16 @@ function syncTableHScroll(){
   if(parseFloat(slider.value) > maxScroll) slider.value = maxScroll;
 }
 (function initTableHScrollSync(){
-  const wrap = document.getElementById('tableScrollWrap');
-  const slider = document.getElementById('tableHScroll');
-  if(!wrap || !slider) return;
-  wrap.addEventListener('scroll', ()=>{ slider.value = wrap.scrollLeft; });
-  window.addEventListener('resize', ()=>{ syncTableHScroll(); });
+  [['tableScrollWrapLive','tableHScrollLive'], ['tableScrollWrapNotLive','tableHScrollNotLive']].forEach(([wrapId,sliderId])=>{
+    const wrap = document.getElementById(wrapId);
+    const slider = document.getElementById(sliderId);
+    if(!wrap || !slider) return;
+    wrap.addEventListener('scroll', ()=>{ slider.value = wrap.scrollLeft; });
+  });
+  window.addEventListener('resize', ()=>{
+    syncTableHScroll('tableScrollWrapLive', 'tableHScrollLive');
+    syncTableHScroll('tableScrollWrapNotLive', 'tableHScrollNotLive');
+  });
 })();
 
 /* =====================================================================
@@ -1251,6 +1296,8 @@ const OBJECTIVES = [
   {id:'sharpe', t:'Maximiser rendement / volatilité', d:'Trouve l\'allocation avec le meilleur couple rendement-risque (ratio de type Sharpe), sans autre contrainte.'},
   {id:'maxReturnAtVol', t:'Maximiser le rendement à volatilité max donnée', d:'Cherche le rendement le plus élevé possible sans dépasser une volatilité annualisée cible.'},
   {id:'minVolAtReturn', t:'Minimiser la volatilité à rendement min donné', d:'Cherche l\'allocation la moins volatile atteignant au moins un rendement annualisé cible.'},
+  {id:'minVariance', t:'Volatilité minimale absolue', d:'Trouve le portefeuille le moins volatil possible parmi les fonds sélectionnés, sans se soucier du rendement attendu — l\'allocation la plus "prudente" mathématiquement.'},
+  {id:'riskParity', t:'Parité de risque', d:'Répartit les poids pour que chaque fonds contribue à parts égales au risque total du portefeuille, plutôt que de chercher le meilleur rendement — une philosophie de diversification différente de Markowitz, qui évite qu\'un seul fonds domine le risque.'},
 ];
 function renderObjectives(){
   const el = document.getElementById('objOptions');
@@ -1437,9 +1484,23 @@ function makeObjective(mode, mu, Sigma, param){
     } else if(mode==='maxReturnAtVol'){
       const excess = Math.max(0, vol - param.targetVol);
       return -ret + penalty*excess*excess;
-    } else { // minVolAtReturn
+    } else if(mode==='minVolAtReturn'){
       const deficit = Math.max(0, param.targetReturn - ret);
       return vol + penalty*deficit*deficit;
+    } else if(mode==='minVariance'){
+      return variance; // pas d'autre contrainte : juste minimiser le risque
+    } else { // riskParity
+      // Contribution au risque de chaque fonds : RC_i = w_i·(Σw)_i / variance,
+      // qui somme à 1. L'objectif est de rapprocher chaque RC_i de 1/n
+      // (contribution égale), indépendamment du rendement attendu.
+      const n = w.length;
+      const target = 1/n;
+      let penaltySum = 0;
+      for(let i=0;i<n;i++){
+        const rc_i = (w[i]*Sw[i])/variance;
+        penaltySum += (rc_i-target)*(rc_i-target);
+      }
+      return penaltySum;
     }
   };
 }
@@ -1734,6 +1795,24 @@ function removeCustomETF(id){
    9. LANCEMENT OPTIMISATION + RENDU RESULTATS
    ===================================================================== */
 let currentPortfolio = null; // { list, mu, Sigma, weightsOptimal, weightsCurrent } — état partagé par poids manuels + Monte-Carlo
+const PORTFOLIO_WEIGHT_EPS = 0.001; // en dessous de 0,1%, un fonds est considéré comme absent du portefeuille (graphiques, matrices, etc.)
+function getActivePortfolio(){
+  // Sous-ensemble du portefeuille courant qui exclut les fonds à poids
+  // quasi nul : un fonds écarté par l'optimiseur (ou remis à 0% à la main)
+  // n'a rien à faire dans les graphiques/analyses qui décrivent CE portefeuille.
+  if(!currentPortfolio) return null;
+  const { list, mu, Sigma, weightsCurrent } = currentPortfolio;
+  const idx = list.map((a,i)=>i).filter(i=>weightsCurrent[i] > PORTFOLIO_WEIGHT_EPS);
+  if(idx.length===0) return { list:[], mu:[], Sigma:[], weights:[], excludedNames: list.map(a=>a.name) };
+  const activeList = idx.map(i=>list[i]);
+  const activeMu = idx.map(i=>mu[i]);
+  const activeSigma = idx.map(i=> idx.map(j=>Sigma[i][j]));
+  const rawWeights = idx.map(i=>weightsCurrent[i]);
+  const sumW = rawWeights.reduce((a,b)=>a+b,0);
+  const activeWeights = sumW>0 ? rawWeights.map(w=>w/sumW) : rawWeights; // renormalisé à 100% sur les seuls fonds actifs
+  const excludedNames = list.filter((a,i)=>weightsCurrent[i]<=PORTFOLIO_WEIGHT_EPS).map(a=>a.name);
+  return { list:activeList, mu:activeMu, Sigma:activeSigma, weights:activeWeights, excludedNames };
+}
 
 function resetResults(){
   document.getElementById('resultsPanel').style.display='none';
@@ -2476,46 +2555,57 @@ function updateFrontierCurrentPoint(){
    9bis1. ANALYSE DU RISQUE — corrélation, contribution, diversification, VaR/CVaR
    ===================================================================== */
 function corrColor(c){
-  // c dans [-1,1] : va de teal (faible/négative, bonne diversification) à
-  // rose (proche de 1, redondance) en passant par la couleur de fond.
-  const t = Math.max(0, Math.min(1, (c+1)/2));
-  const teal=[47,215,179], rose=[242,97,122];
-  const r = Math.round(teal[0]+(rose[0]-teal[0])*t);
-  const g = Math.round(teal[1]+(rose[1]-teal[1])*t);
-  const b = Math.round(teal[2]+(rose[2]-teal[2])*t);
-  return `rgba(${r},${g},${b},0.55)`;
+  // Échelle divergente : bleu (-1, décorrélation "protectrice") → vert (0,
+  // idéal : indépendance) → rouge (+1, redondance). Le vert au centre
+  // valorise la décorrélation plutôt que de la traiter comme "neutre".
+  const blue=[92,170,242], green=[47,215,179], red=[242,97,122];
+  let rgb;
+  if(c<=0){
+    const t = Math.max(0, Math.min(1, c+1)); // -1..0 -> 0..1
+    rgb = blue.map((b,i)=> Math.round(b+(green[i]-b)*t));
+  }else{
+    const t = Math.max(0, Math.min(1, c)); // 0..1
+    rgb = green.map((g,i)=> Math.round(g+(red[i]-g)*t));
+  }
+  return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.6)`;
 }
 
 function renderRiskAnalysis(){
   const panel = document.getElementById('riskAnalysisPanel');
-  if(!currentPortfolio){ panel.style.display='none'; return; }
+  const active = getActivePortfolio();
+  if(!active || active.list.length===0){ panel.style.display='none'; return; }
   panel.style.display = 'block';
-  const { list, mu, Sigma, weightsCurrent } = currentPortfolio;
+  const { list, mu, Sigma, weights: weightsCurrent } = active;
   const n = list.length;
+  const excludedNote = active.excludedNames && active.excludedNames.length
+    ? `<div class="note" style="margin-bottom:12px;">${active.excludedNames.join(', ')} ${active.excludedNames.length>1?'ont':'a'} un poids nul dans le portefeuille et ${active.excludedNames.length>1?'sont':'est'} donc exclu${active.excludedNames.length>1?'s':''} de cette analyse (poids renormalisés à 100% sur les ${n} fonds restants).</div>`
+    : '';
+  document.getElementById('riskAnalysisExcludedNote').innerHTML = excludedNote;
 
-  // --- Matrice de corrélation, triée par poids optimal décroissant ---
+  // --- Matrice de corrélation, triée par poids décroissant, triangle inférieur seulement ---
   const weightOrder = list.map((a,i)=>i).sort((i,j)=> weightsCurrent[j]-weightsCurrent[i]);
   const vols = Sigma.map((row,i)=>Math.sqrt(Math.max(row[i],1e-12)));
   const corr = Sigma.map((row,i)=> row.map((v,j)=> v/(vols[i]*vols[j])));
   const shortNames = list.map(a=> a.name.length>16 ? a.name.slice(0,14)+'…' : a.name);
-  let html = '<table class="corr-table"><thead><tr><th></th>' + weightOrder.map(k=>`<th title="${list[k].name} (${(weightsCurrent[k]*100).toFixed(1)}%)">${shortNames[k]}</th>`).join('') + '</tr></thead><tbody>';
-  for(const i of weightOrder){
+  let html = '<table class="corr-table"><thead><tr><th></th>' + weightOrder.map((k,colPos)=>`<th title="${list[k].name} (${(weightsCurrent[k]*100).toFixed(1)}%)">${shortNames[k]}</th>`).join('') + '</tr></thead><tbody>';
+  weightOrder.forEach((i,rowPos)=>{
     html += `<tr><th class="corr-rowhead" title="${list[i].name} (${(weightsCurrent[i]*100).toFixed(1)}%)">${shortNames[i]}</th>`;
-    for(const j of weightOrder){
+    weightOrder.forEach((j,colPos)=>{
+      if(colPos>rowPos){ html += '<td></td>'; return; } // partie triangulaire supérieure : vide, redondante avec l'inférieure
       const c = corr[i][j];
       html += `<td><div class="corr-cell" style="background:${corrColor(c)};" title="${list[i].name} × ${list[j].name} : ${c.toFixed(2)}">${c.toFixed(2)}</div></td>`;
-    }
+    });
     html += '</tr>';
-  }
+  });
   html += '</tbody></table>';
   document.getElementById('corrMatrixWrap').innerHTML = html;
 
-  // --- Contribution au risque ---
+  // --- Contribution au risque, triée par poids décroissant ---
   const Sw = matVec(Sigma, weightsCurrent);
   const portVar = Math.max(vDot(weightsCurrent, Sw), 1e-12);
   const portVol = Math.sqrt(portVar);
   const riskContrib = weightsCurrent.map((w,i)=> (w*Sw[i])/portVar); // somme = 1
-  const order = list.map((a,i)=>({a, w:weightsCurrent[i], rc:riskContrib[i]})).sort((x,y)=>y.rc-x.rc);
+  const order = list.map((a,i)=>({a, w:weightsCurrent[i], rc:riskContrib[i]})).sort((x,y)=>y.w-x.w);
   document.getElementById('riskContribWrap').innerHTML =
     `<div class="risk-bar-row" style="font-size:11px;color:var(--text-faint);font-weight:600;"><span></span><span></span><span>Poids</span><span>Risque</span></div>` +
     order.map(o=>`
@@ -2527,7 +2617,7 @@ function renderRiskAnalysis(){
         <span class="mono">${(o.w*100).toFixed(1)}%</span>
         <span class="mono" style="color:${o.rc>o.w+0.03?'var(--rose)':(o.rc<o.w-0.03?'var(--teal)':'var(--text-dim)')};">${(o.rc*100).toFixed(1)}%</span>
       </div>`).join('') +
-    `<div class="note" style="margin-top:6px;">Barre = poids en capital. La dernière colonne (part de la volatilité totale du portefeuille) est en <span style="color:var(--rose);">rouge</span> quand un fonds pèse plus dans le risque que dans le capital investi, en <span style="color:var(--teal);">vert</span> quand c'est l'inverse.</div>`;
+    `<div class="note" style="margin-top:6px;">Barre = poids en capital, trié du plus grand au plus petit. La dernière colonne (part de la volatilité totale du portefeuille) est en <span style="color:var(--rose);">rouge</span> quand un fonds pèse plus dans le risque que dans le capital investi, en <span style="color:var(--teal);">vert</span> quand c'est l'inverse.</div>`;
 
   // --- Score de diversification effective (valeurs propres de la matrice de corrélation) ---
   const {values} = jacobiEigen(corr, 100);
@@ -2535,7 +2625,7 @@ function renderRiskAnalysis(){
   const sumL2 = values.reduce((a,b)=>a+b*b,0);
   const effectiveBets = (sumL*sumL)/Math.max(sumL2,1e-9);
   document.getElementById('diversificationScore').textContent = effectiveBets.toFixed(1) + ' pari' + (effectiveBets>=1.05?'s':'') + ' indépendant' + (effectiveBets>=1.05?'s':'');
-  document.getElementById('diversificationNote').textContent = `Sur ${n} fonds sélectionnés (1 = aucune diversification effective malgré ${n} lignes dans le tableau, ${n} = fonds parfaitement indépendants entre eux).`;
+  document.getElementById('diversificationNote').textContent = `Sur ${n} fonds effectivement présents dans le portefeuille (1 = aucune diversification effective malgré ${n} lignes dans le tableau, ${n} = fonds parfaitement indépendants entre eux).`;
 
   // --- VaR / CVaR à 1 an (hypothèse gaussienne — sous-estime le risque réel) ---
   const ret = vDot(weightsCurrent, mu);
@@ -2593,9 +2683,11 @@ function nearestPrice(dates, closes, targetDate, direction){
 function renderCrisisScenarios(){
   const panel = document.getElementById('crisisPanel');
   const wrap = document.getElementById('crisisWrap');
-  if(!currentPortfolio || !currentPortfolio.histories){ panel.style.display='none'; return; }
+  const active = getActivePortfolio();
+  if(!active || active.list.length===0 || !currentPortfolio.histories){ panel.style.display='none'; return; }
   panel.style.display = 'block';
-  const { list, weightsCurrent, histories } = currentPortfolio;
+  const { list, weights: weightsCurrent } = active;
+  const { histories } = currentPortfolio;
 
   const rows = CRISIS_PERIODS.map(crisis=>{
     const perFundOk = list.map((a)=>{
@@ -2620,7 +2712,7 @@ function renderCrisisScenarios(){
     <div class="metric-card" style="margin-bottom:10px;">
       <div class="label">${r.label}</div>
       <div class="value" style="color:${r.ret==null?'var(--text-faint)':(r.ret>=0?'var(--teal)':'var(--rose)')};">${r.ret!=null ? (r.ret>=0?'+':'')+(r.ret*100).toFixed(1)+'%' : 'Non calculable'}</div>
-      ${r.excludedNames.length ? `<div class="note" style="margin-top:6px;margin-bottom:0;">${r.excludedNames.length===list.length ? "Aucun fonds sélectionné n'existait à cette période." : `Sans ${r.excludedNames.join(', ')} (pas encore lancé${r.excludedNames.length>1?'s':''} à l'époque) — poids redistribué sur le reste, résultat partiel.`}</div>` : ''}
+      ${r.excludedNames.length ? `<div class="note" style="margin-top:6px;margin-bottom:0;">${r.excludedNames.length===list.length ? "Aucun fonds du portefeuille n'existait à cette période." : `Sans ${r.excludedNames.join(', ')} (pas encore lancé${r.excludedNames.length>1?'s':''} à l'époque) — poids redistribué sur le reste, résultat partiel.`}</div>` : ''}
     </div>
   `).join('');
 }
@@ -2821,11 +2913,23 @@ function refreshPortfolioStatsAndChart(){
   if(!portfolioSimData) return;
   const { masterDates, normSeries, weights } = portfolioSimData;
   const mode = document.getElementById('rebalanceMode').value;
-  const portfolioValues = computePortfolioSeries(masterDates, normSeries, weights, mode);
+
+  // N'utiliser QUE les fonds à poids non nul : sinon, un fonds à ~0% mais
+  // pas encore né à une date donnée (ex. lancé très récemment) invalide
+  // TOUTE la valeur du portefeuille à cette date (calcul "tous les fonds
+  // doivent avoir un prix"), même si son absence ne change rien au résultat.
+  // C'est ce qui causait une courbe quasi vide, compressée sur la droite.
+  const activeIdx = weights.map((w,i)=>i).filter(i=>weights[i] > PORTFOLIO_WEIGHT_EPS);
+  const activeNormSeries = activeIdx.map(i=>normSeries[i]);
+  const rawActiveWeights = activeIdx.map(i=>weights[i]);
+  const sumActiveW = rawActiveWeights.reduce((a,b)=>a+b,0);
+  const activeWeights = sumActiveW>0 ? rawActiveWeights.map(w=>w/sumActiveW) : rawActiveWeights;
+
+  const portfolioValues = computePortfolioSeries(masterDates, activeNormSeries, activeWeights, mode);
 
   document.getElementById('portfolioHistoryModeNote').innerHTML = mode==='none'
-    ? `Simulation « buy-and-hold » : les fonds sont achetés une seule fois selon les pourcentages ci-dessus, sans réajustement ultérieur. La période commence à la date où <b>tous</b> les fonds sélectionnés ont un historique disponible.`
-    : `Simulation avec <b>rééquilibrage ${{annual:'annuel',quarterly:'trimestriel',monthly:'mensuel'}[mode]}</b> : la répartition est ramenée aux pourcentages cibles à chaque échéance (ce qui implique en réalité des arbitrages, donc des frais et un impact fiscal non modélisés ici). La période commence à la date où <b>tous</b> les fonds sélectionnés ont un historique disponible.`;
+    ? `Simulation « buy-and-hold » : les fonds <b>effectivement présents dans le portefeuille optimal</b> (poids non nul) sont achetés une seule fois selon leurs pourcentages, sans réajustement ultérieur. La période commence à la date où ces fonds-là ont un historique disponible.`
+    : `Simulation avec <b>rééquilibrage ${{annual:'annuel',quarterly:'trimestriel',monthly:'mensuel'}[mode]}</b> entre les fonds <b>effectivement présents dans le portefeuille optimal</b> (poids non nul) — ce qui implique en réalité des arbitrages, donc des frais et un impact fiscal non modélisés ici.`;
 
   const statsWrap = document.getElementById('portfolioStatsTableWrap');
   const statsBody = document.getElementById('portfolioStatsTableBody');
@@ -2994,10 +3098,12 @@ async function renderPortfolioHistoryChart(){
     });
   }
   if(showComponents){
+    const { weights: simWeights } = portfolioSimData;
     normSeries.forEach((series,k)=>{
+      if(!(simWeights[k] > PORTFOLIO_WEIGHT_EPS)) return; // exclu : poids ~0% dans le portefeuille optimal
       const pctSeries = series.map(v=> v!=null ? (v-1)*100 : null);
       datasets.push({
-        label:names[k], data: masterDates.map((d,i)=>({x:d,y:pctSeries[i]})),
+        label:names[k]+` (${(simWeights[k]*100).toFixed(1)}%)`, data: masterDates.map((d,i)=>({x:d,y:pctSeries[i]})),
         borderColor:colors[k%colors.length], backgroundColor:'transparent', pointRadius:0, borderWidth:1.5, borderDash:[4,3], tension:0.1, spanGaps:true, order:2,
       });
     });
