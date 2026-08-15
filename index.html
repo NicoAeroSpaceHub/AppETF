@@ -426,7 +426,7 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
           <span style="font-size:12.5px;font-weight:600;color:var(--text-faint);">○ Fonds sans données trouvées</span>
           <div class="count" id="resultCountNotLive" style="margin:0;">— résultats</div>
         </div>
-        <div class="note" style="margin-bottom:8px;">Pas de cours récupérés via Yahoo Finance pour l'instant : ces fonds ne peuvent rien calculer, donc ne peuvent pas être sélectionnés. Cliquez sur "Actualiser depuis le backend" — ceux qui réussissent basculent automatiquement dans le tableau ci-dessus.</div>
+        <div class="note" style="margin-bottom:8px;">Aucun cours n'a pu être récupéré via Yahoo Finance pour ces fonds : ils ne peuvent rien calculer, donc ne peuvent pas être sélectionnés. Cliquez sur "Actualiser depuis le backend" — ceux qui réussissent basculent automatiquement dans le tableau ci-dessus (même si leur dernier cours date d'une journée différente des autres, ex. bourse étrangère : ça reste "Live", juste signalé "(daté)").</div>
         <div class="table-scroll" id="tableScrollWrapNotLive">
           <table>
             <thead id="tableHeadNotLive"></thead>
@@ -849,11 +849,20 @@ function computeReferenceCloseDate(){
   return best;
 }
 function isFundLive(a){
-  // "Live" exige : un prix, un symbole résolu, aucune erreur récente, ET
-  // une date de dernière clôture identique à la date de référence commune
-  // à l'ensemble des fonds (sinon la donnée est datée, donc traitée comme
-  // une estimation même si elle provient bien de Yahoo Finance).
-  return !!(a.yahooSymbol && a.last_price != null && !a.lastError && referenceCloseDate && a.last_price_date === referenceCloseDate);
+  // "Live" = données réellement récupérées depuis Yahoo Finance (symbole
+  // résolu, prix connu, pas d'erreur) — utilisables pour les calculs et
+  // graphiques. On n'exige PLUS que la date du dernier cours corresponde
+  // exactement à une "date de référence" commune à tous les fonds : deux
+  // places boursières ont légitimement des jours de cotation/fuseaux
+  // horaires différents, ce qui excluait à tort des fonds parfaitement
+  // valides (cours, rendement, graphique fonctionnels).
+  return !!(a.yahooSymbol && a.last_price != null && !a.lastError);
+}
+function isFundStale(a){
+  // Fonds live mais dont le dernier cours est antérieur à la clôture de
+  // référence (la plus partagée par les autres fonds actualisés) — simple
+  // indication visuelle de fraîcheur, n'affecte pas la sélectionnabilité.
+  return isFundLive(a) && referenceCloseDate && a.last_price_date && a.last_price_date !== referenceCloseDate;
 }
 function fmtPct(v, kind){
   if(v==null || isNaN(v)) return '<span class="num" style="color:var(--text-faint);">—</span>';
@@ -874,8 +883,10 @@ const COLUMN_DEFS = [
   {id:'currency',     label:'Devise',                group:'Identité',       default:false, sortKey:'nativeCurrency', render:a=>`<span class="num">${a.nativeCurrency||a.currency}</span>`},
   {id:'source',       label:'Source',                group:'Identité',       default:true,  sortKey:null,
     render:a=> isFundLive(a)
-      ? `<span class="cat-badge" style="color:var(--teal);border-color:var(--teal-dim);" title="Cours du ${a.last_price_date} — dernière clôture commune à l'ensemble des fonds actualisés">● Live</span>`
-      : `<span class="cat-badge" title="${a.lastError ? ('Échec de la dernière actualisation : '+a.lastError) : (a.last_price_date && referenceCloseDate ? `Cours du ${a.last_price_date}, antérieur à la dernière clôture commune (${referenceCloseDate}) — actualisez` : 'Estimation indicative, pas encore actualisée depuis Yahoo Finance')}">○ Estimé</span>`},
+      ? (isFundStale(a)
+          ? `<span class="cat-badge" style="color:var(--amber);border-color:var(--amber);" title="Cours du ${a.last_price_date}, antérieur à la dernière clôture commune (${referenceCloseDate}) — probablement une bourse/un fuseau horaire différent, données tout de même utilisables">● Live (daté)</span>`
+          : `<span class="cat-badge" style="color:var(--teal);border-color:var(--teal-dim);" title="Cours du ${a.last_price_date}">● Live</span>`)
+      : `<span class="cat-badge" title="${a.lastError ? ('Échec de la dernière actualisation : '+a.lastError) : 'Pas encore de données récupérées depuis Yahoo Finance'}">○ Aucune donnée</span>`},
   {id:'last_price',   label:'Dernier cours',         group:'Cours',          default:true,  sortKey:'last_price',
     render:a=>{
       if(a.last_price==null) return '<span class="num" style="color:var(--text-faint);">—</span>';
