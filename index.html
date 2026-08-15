@@ -1325,7 +1325,7 @@ function renderObjectives(){
       div.innerHTML += `<div class="target-slider"><div class="range-row"><input type="range" id="retTarget" min="3" max="30" step="0.5" value="${state.targetReturn}"><span class="range-val mono" id="retTargetVal">${state.targetReturn}%</span></div></div>`;
     }
     div.onclick = (e)=>{
-      if(e.target.tagName==='INPUT') return;
+      if(e.target.tagName==='INPUT' || e.target.classList.contains('range-val') || e.target.classList.contains('range-val-input')) return;
       state.objective = o.id; renderObjectives();
     };
     el.appendChild(div);
@@ -1334,6 +1334,55 @@ function renderObjectives(){
   if(vt) vt.addEventListener('input', e=>{ state.targetVol = parseFloat(e.target.value); document.getElementById('volTargetVal').textContent = state.targetVol+'%'; });
   const rt = document.getElementById('retTarget');
   if(rt) rt.addEventListener('input', e=>{ state.targetReturn = parseFloat(e.target.value); document.getElementById('retTargetVal').textContent = state.targetReturn+'%'; });
+  makeValueEditable('volTargetVal', 'volTarget', {min:0, suffix:'%'});
+  makeValueEditable('retTargetVal', 'retTarget', {min:0, suffix:'%'});
+}
+
+// Rend le petit label affiché à côté d'un curseur (ex. "8%") cliquable :
+// un clic le transforme en champ numérique saisissable au clavier, pour
+// atteindre une valeur au-delà des bornes visuelles du curseur. Si la
+// valeur saisie dépasse min/max, le curseur est élargi en conséquence.
+function makeValueEditable(spanId, sliderId, {min, max, suffix}){
+  const span = document.getElementById(spanId);
+  const slider = document.getElementById(sliderId);
+  if(!span || !slider) return;
+  span.style.cursor = 'text';
+  span.title = 'Cliquer pour saisir une valeur au clavier';
+  span.addEventListener('click', ()=>{
+    const current = parseFloat(slider.value);
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.value = current;
+    input.step = slider.step || 'any';
+    input.className = 'range-val-input mono';
+    input.style.cssText = 'width:64px;background:#0d1218;color:#e7ebf2;border:1px solid #2a3340;border-radius:4px;padding:1px 4px;font-size:inherit;';
+    span.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    function commit(){
+      if(done) return; done = true;
+      let v = parseFloat(input.value);
+      if(isNaN(v)) v = current;
+      if(min!=null) v = Math.max(min, v);
+      if(max!=null) v = Math.min(max, v);
+      if(v > parseFloat(slider.max)) slider.max = v;
+      if(v < parseFloat(slider.min)) slider.min = v;
+      slider.value = v;
+      const newSpan = document.createElement('span');
+      newSpan.id = spanId;
+      newSpan.className = 'range-val mono';
+      newSpan.textContent = v+suffix;
+      input.replaceWith(newSpan);
+      slider.dispatchEvent(new Event('input', {bubbles:true}));
+      makeValueEditable(spanId, sliderId, {min, max, suffix});
+    }
+    input.addEventListener('keydown', (e)=>{
+      if(e.key==='Enter'){ input.blur(); }
+      if(e.key==='Escape'){ done=true; const s=document.createElement('span'); s.id=spanId; s.className='range-val mono'; s.textContent=current+suffix; input.replaceWith(s); makeValueEditable(spanId, sliderId, {min, max, suffix}); }
+    });
+    input.addEventListener('blur', commit);
+  });
 }
 
 /* =====================================================================
@@ -3044,13 +3093,16 @@ function refreshPortfolioStatsAndChart(){
   // TOUTE la valeur du portefeuille à cette date (calcul "tous les fonds
   // doivent avoir un prix"), même si son absence ne change rien au résultat.
   // C'est ce qui causait une courbe quasi vide, compressée sur la droite.
-  const activeIdx = weights.map((w,i)=>i).filter(i=>weights[i] > PORTFOLIO_WEIGHT_EPS);
-  const activeNormSeries = activeIdx.map(i=>normSeries[i]);
-  const rawActiveWeights = activeIdx.map(i=>weights[i]);
-  const sumActiveW = rawActiveWeights.reduce((a,b)=>a+b,0);
-  const activeWeights = sumActiveW>0 ? rawActiveWeights.map(w=>w/sumActiveW) : rawActiveWeights;
+  function computeSeriesForWeights(w){
+    const activeIdx = w.map((wi,i)=>i).filter(i=>w[i] > PORTFOLIO_WEIGHT_EPS);
+    const activeNormSeries = activeIdx.map(i=>normSeries[i]);
+    const rawActiveWeights = activeIdx.map(i=>w[i]);
+    const sumActiveW = rawActiveWeights.reduce((a,b)=>a+b,0);
+    const activeWeights = sumActiveW>0 ? rawActiveWeights.map(v=>v/sumActiveW) : rawActiveWeights;
+    return computePortfolioSeries(masterDates, activeNormSeries, activeWeights, mode);
+  }
 
-  const portfolioValues = computePortfolioSeries(masterDates, activeNormSeries, activeWeights, mode);
+  const portfolioValues = computeSeriesForWeights(weights);
 
   document.getElementById('portfolioHistoryModeNote').innerHTML = mode==='none'
     ? `Simulation « buy-and-hold » : les fonds <b>effectivement présents dans le portefeuille optimal</b> (poids non nul) sont achetés une seule fois selon leurs pourcentages, sans réajustement ultérieur. La période commence à la date où ces fonds-là ont un historique disponible.`
@@ -3104,6 +3156,14 @@ function refreshPortfolioStatsAndChart(){
   document.getElementById('portfolioExtraStats').style.display = 'grid';
 
   portfolioSimData.portfolioValues = portfolioValues; // pour le graphique
+
+  // Portefeuille optimal (référence CMA-ES), calculé en plus dès que
+  // l'allocation actuelle (glissée sur la frontière ou ajustée manuellement)
+  // s'écarte de l'optimum, pour permettre une comparaison visuelle directe.
+  const optimalW = currentPortfolio && currentPortfolio.weightsOptimal;
+  const differsFromOptimal = optimalW && weights.some((w,i)=> Math.abs(w-optimalW[i]) > 0.005);
+  portfolioSimData.optimalValues = differsFromOptimal ? computeSeriesForWeights(optimalW) : null;
+
   renderPortfolioHistoryChart();
   renderRollingRiskChart(masterDates, portfolioValues);
 }
@@ -3206,20 +3266,29 @@ async function renderPortfolioHistoryChart(){
   const zeroWeightNote = (portfolioSimData.zeroWeightNames && portfolioSimData.zeroWeightNames.length)
     ? `<div class="note" style="margin-top:6px;">${portfolioSimData.zeroWeightNames.join(', ')} ${portfolioSimData.zeroWeightNames.length>1?'ont':'a'} un poids nul dans le portefeuille optimal et n'${portfolioSimData.zeroWeightNames.length>1?'ont':'a'} donc pas limité la période simulée, même si ${portfolioSimData.zeroWeightNames.length>1?'certains sont':'il est'} plus récent${portfolioSimData.zeroWeightNames.length>1?'s':''} que les autres.</div>`
     : '';
+  const hasOptimalCompare = !!portfolioSimData.optimalValues;
   wrap.innerHTML = `<div class="chart-box tall"><canvas id="portfolioHistoryCanvas"></canvas></div>
     <div class="note" style="margin-top:8px;">Portefeuille simulé du ${masterDates[0]} à ${masterDates[masterDates.length-1]}, en variation % depuis le point de départ commun.</div>` +
+    (hasOptimalCompare ? `<div class="note" style="margin-top:4px;">L'allocation actuelle (poids ajustés manuellement ou glissés sur la frontière) diffère de l'optimum CMA-ES : les deux courbes sont affichées pour comparaison.</div>` : '') +
     zeroWeightNote +
     (benchError ? `<div class="note" style="color:var(--rose);margin-top:6px;">Benchmark « ${benchName} » indisponible : ${benchError}.</div>` : '');
 
   const colors = ['#7c8fff','#f2b85c','#f2617a','#5cc9f2','#c792ea','#9ad65c','#f28c5c','#8993a4'];
   const datasets = [{
-    label:'Portefeuille', data: masterDates.map((d,i)=>({x:d,y:portfolioValues[i]})),
-    borderColor:'#2fd7b3', backgroundColor:'rgba(47,215,179,0.12)', pointRadius:0, borderWidth:2.5, fill: !showComponents && !benchSeries, tension:0.1, spanGaps:true, order:0,
+    label: hasOptimalCompare ? 'Portefeuille (allocation actuelle)' : 'Portefeuille',
+    data: masterDates.map((d,i)=>({x:d,y:portfolioValues[i]})),
+    borderColor:'#2fd7b3', backgroundColor:'rgba(47,215,179,0.12)', pointRadius:0, borderWidth:2.5, fill: !showComponents && !benchSeries && !hasOptimalCompare, tension:0.1, spanGaps:true, order:0,
   }];
+  if(hasOptimalCompare){
+    datasets.push({
+      label:'Portefeuille optimal (référence)', data: masterDates.map((d,i)=>({x:d,y:portfolioSimData.optimalValues[i]})),
+      borderColor:'#f2b85c', backgroundColor:'transparent', pointRadius:0, borderWidth:2, borderDash:[6,3], tension:0.1, spanGaps:true, order:1,
+    });
+  }
   if(benchSeries){
     datasets.push({
       label:benchName, data: masterDates.map((d,i)=>({x:d,y:benchSeries[i]})),
-      borderColor:'#f2b85c', backgroundColor:'transparent', pointRadius:0, borderWidth:2, borderDash:[6,3], tension:0.1, spanGaps:true, order:1,
+      borderColor:'#5cc9f2', backgroundColor:'transparent', pointRadius:0, borderWidth:2, borderDash:[2,2], tension:0.1, spanGaps:true, order:1,
     });
   }
   if(showComponents){
@@ -3242,7 +3311,7 @@ async function renderPortfolioHistoryChart(){
     options:{
       responsive:true, maintainAspectRatio:false,
       plugins:{
-        legend:{display: showComponents || !!benchSeries, position:'bottom', labels:{color:'#8993a4', boxWidth:8, boxHeight:8, font:{size:10}}},
+        legend:{display: showComponents || !!benchSeries || hasOptimalCompare, position:'bottom', labels:{color:'#8993a4', boxWidth:8, boxHeight:8, font:{size:10}}},
         tooltip:{callbacks:{label:(c)=> `${c.dataset.label}: ${c.parsed.y!=null?(c.parsed.y>=0?'+':'')+c.parsed.y.toFixed(1)+'%':'—'}`}}
       },
       scales:{
