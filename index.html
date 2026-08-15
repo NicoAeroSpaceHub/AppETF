@@ -627,6 +627,7 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
 
     <div class="panel" id="frontierPanel" style="display:none;">
       <div class="panel-title">Nuage de portefeuilles &amp; frontière efficiente (indicatif)</div>
+      <div class="note" style="margin-bottom:8px;">Astuce : cliquez-glissez (ou touchez-glissez sur mobile) le point vert ou rose le long de la courbe pour réallouer le portefeuille interactivement selon le couple rendement/volatilité visé.</div>
       <div class="chart-box tall"><canvas id="frontierScatter"></canvas></div>
     </div>
 
@@ -1321,7 +1322,7 @@ function renderObjectives(){
       div.innerHTML += `<div class="target-slider"><div class="range-row"><input type="range" id="volTarget" min="3" max="25" step="0.5" value="${state.targetVol}"><span class="range-val mono" id="volTargetVal">${state.targetVol}%</span></div></div>`;
     }
     if(o.id==='minVolAtReturn' && state.objective==='minVolAtReturn'){
-      div.innerHTML += `<div class="target-slider"><div class="range-row"><input type="range" id="retTarget" min="3" max="18" step="0.5" value="${state.targetReturn}"><span class="range-val mono" id="retTargetVal">${state.targetReturn}%</span></div></div>`;
+      div.innerHTML += `<div class="target-slider"><div class="range-row"><input type="range" id="retTarget" min="3" max="30" step="0.5" value="${state.targetReturn}"><span class="range-val mono" id="retTargetVal">${state.targetReturn}%</span></div></div>`;
     }
     div.onclick = (e)=>{
       if(e.target.tagName==='INPUT') return;
@@ -2542,6 +2543,7 @@ function displayFrontier(list, mu, Sigma, optimal){
       }
     }
   });
+  setupFrontierDrag();
 }
 
 // Met à jour (ou efface) le point "poids ajustés manuellement" sur le
@@ -2560,6 +2562,110 @@ function updateFrontierCurrentPoint(){
     ds.data = [{ x:vol*100, y:ret*100, label:'Poids ajustés manuellement' }];
   }
   frontierChart.update();
+}
+
+/* --- Glisser un point le long de la frontière efficiente pour ré-allouer --- */
+let frontierDrag = { active:false };
+
+// Interpole les poids entre les deux points de courbe encadrant targetVol
+// (courbe triée par volatilité croissante), puis renormalise à 100%.
+function frontierCurveWeightsAt(targetVol){
+  const curve = currentPortfolio && currentPortfolio.frontierCurve;
+  if(!curve || curve.length===0) return null;
+  if(targetVol<=curve[0].vol) return curve[0].w.slice();
+  if(targetVol>=curve[curve.length-1].vol) return curve[curve.length-1].w.slice();
+  for(let i=0;i<curve.length-1;i++){
+    const a=curve[i], b=curve[i+1];
+    if(targetVol>=a.vol && targetVol<=b.vol){
+      const t = (b.vol-a.vol)<1e-9 ? 0 : (targetVol-a.vol)/(b.vol-a.vol);
+      const w = a.w.map((wa,idx)=> wa + (b.w[idx]-wa)*t);
+      const sum = w.reduce((s,v)=>s+v,0);
+      return sum>1e-9 ? w.map(v=>v/sum) : w;
+    }
+  }
+  return curve[curve.length-1].w.slice();
+}
+
+function frontierPointerVol(clientX){
+  const rect = frontierChart.canvas.getBoundingClientRect();
+  const px = clientX - rect.left;
+  const volPct = frontierChart.scales.x.getValueForPixel(px);
+  return Math.max(0, volPct/100);
+}
+
+// Met à jour l'allocation courante en continu pendant le glissement
+// (calcul léger : interpolation, pas de ré-optimisation CMA-ES).
+function frontierDragUpdate(clientX){
+  if(!currentPortfolio || !currentPortfolio.frontierCurve) return;
+  const w = frontierCurveWeightsAt(frontierPointerVol(clientX));
+  if(!w) return;
+  currentPortfolio.weightsCurrent = w;
+  const { mu, Sigma, list } = currentPortfolio;
+  const ret = vDot(w, mu);
+  const vol = Math.sqrt(Math.max(vDot(w, matVec(Sigma,w)), 1e-9));
+  const sharpe = vol>1e-6 ? ret/vol : null;
+  renderResultMetrics(ret, vol, sharpe);
+  renderAllocation(list, w);
+  const ds = frontierChart.data.datasets[3];
+  if(ds) ds.data = [{ x:vol*100, y:ret*100, label:'Poids ajustés (glissé sur la frontière)' }];
+  frontierChart.update('none'); // 'none' : pas d'animation, pour un glissement fluide
+}
+
+// Les recalculs coûteux (sliders manuels, analyse de risque, Monte-Carlo…)
+// n'ont lieu qu'une fois le glissement terminé, pas à chaque pixel.
+function frontierDragFinish(){
+  if(!currentPortfolio) return;
+  const { list, weightsCurrent } = currentPortfolio;
+  renderManualWeightSliders(list, weightsCurrent);
+  renderRiskAnalysis();
+  renderCrisisScenarios();
+  if(portfolioSimData){ portfolioSimData.weights = weightsCurrent; refreshPortfolioStatsAndChart(); }
+  renderMonteCarlo();
+  renderWithdrawalSim();
+}
+
+function setupFrontierDrag(){
+  const canvas = frontierChart && frontierChart.canvas;
+  if(!canvas || canvas._frontierDragBound) return;
+  canvas._frontierDragBound = true;
+
+  function elementNear(evt, datasetIndexes){
+    const els = frontierChart.getElementsAtEventForMode(evt, 'nearest', {intersect:true}, true);
+    return els.find(e=> datasetIndexes.includes(e.datasetIndex)) || null;
+  }
+
+  canvas.addEventListener('mousemove', (evt)=>{
+    if(frontierDrag.active){ frontierDragUpdate(evt.clientX); return; }
+    canvas.style.cursor = elementNear(evt, [2,3]) ? 'grab' : '';
+  });
+  canvas.addEventListener('mousedown', (evt)=>{
+    if(!currentPortfolio || !currentPortfolio.frontierCurve) return;
+    if(!elementNear(evt, [2,3])) return;
+    frontierDrag.active = true;
+    canvas.style.cursor = 'grabbing';
+    evt.preventDefault();
+  });
+  window.addEventListener('mousemove', (evt)=>{ if(frontierDrag.active) frontierDragUpdate(evt.clientX); });
+  window.addEventListener('mouseup', ()=>{
+    if(frontierDrag.active){ frontierDrag.active=false; canvas.style.cursor=''; frontierDragFinish(); }
+  });
+
+  // Support tactile (iPhone/iPad)
+  canvas.addEventListener('touchstart', (evt)=>{
+    if(!currentPortfolio || !currentPortfolio.frontierCurve) return;
+    const t = evt.touches[0];
+    if(!elementNear(t, [2,3])) return;
+    frontierDrag.active = true;
+    evt.preventDefault();
+  }, {passive:false});
+  canvas.addEventListener('touchmove', (evt)=>{
+    if(!frontierDrag.active) return;
+    evt.preventDefault();
+    frontierDragUpdate(evt.touches[0].clientX);
+  }, {passive:false});
+  canvas.addEventListener('touchend', ()=>{
+    if(frontierDrag.active){ frontierDrag.active=false; frontierDragFinish(); }
+  });
 }
 
 /* =====================================================================
@@ -2664,14 +2770,22 @@ async function renderEfficientFrontierCurve(list, mu, Sigma, objectiveType, para
     const w = softmax(best.x);
     const ret = vDot(w, mu);
     const vol = Math.sqrt(Math.max(vDot(w, matVec(Sigma,w)), 1e-9));
-    curvePoints.push({x: vol*100, y: ret*100});
+    curvePoints.push({x: vol*100, y: ret*100, w});
   }
   curvePoints.sort((a,b)=>a.x-b.x);
   frontierChart.data.datasets[4] = {
-    label:'Frontière efficiente', data: curvePoints, type:'line', showLine:true,
+    label:'Frontière efficiente', data: curvePoints.map(p=>({x:p.x, y:p.y})), type:'line', showLine:true,
     borderColor:'#2fd7b3', backgroundColor:'transparent', borderWidth:2, pointRadius:0, tension:0.25, order:-1,
   };
   frontierChart.update();
+  // Poids associés à chaque point de la courbe : permet de faire glisser un
+  // point le long de la frontière (voir setupFrontierDrag) sans relancer
+  // CMA-ES à chaque déplacement de souris — on interpole simplement entre
+  // les poids des deux points de courbe encadrant la volatilité visée.
+  if(currentPortfolio){
+    currentPortfolio.frontierCurve = curvePoints.map(p=>({vol:p.x/100, w:p.w}));
+  }
+  setupFrontierDrag();
 }
 
 /* =====================================================================
