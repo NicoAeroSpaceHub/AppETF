@@ -332,12 +332,14 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
   <!-- (le canvas ci-dessus reste dans .hero-chart qui gère déjà sa hauteur) -->
 
   <div class="tabbar" id="tabbar">
-    <button class="tab-btn active" data-page="explorer" onclick="switchPage('explorer')">🔍 Explorer</button>
+    <button class="tab-btn active" data-page="mois" onclick="switchPage('mois')">📅 Ce mois-ci</button>
+    <button class="tab-btn" data-page="suivi" onclick="switchPage('suivi')">💼 Mon suivi</button>
+    <button class="tab-btn" data-page="explorer" onclick="switchPage('explorer')">🔍 Explorer</button>
     <button class="tab-btn" data-page="graphique" onclick="switchPage('graphique')">📈 Graphique</button>
     <button class="tab-btn" data-page="portefeuille" onclick="switchPage('portefeuille')">🧮 Portefeuille</button>
   </div>
 
-  <div class="page active" id="page-explorer">
+  <div class="page" id="page-explorer">
   <div class="layout">
     <!-- SIDEBAR FILTERS -->
     <div class="sidebar">
@@ -371,8 +373,8 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
           <div class="filter-group">
             <label class="filter-label">Frais annuels (TER) max</label>
             <div class="range-row">
-              <input type="range" id="terRange" min="0.05" max="0.6" step="0.01" value="0.6" oninput="renderTable()">
-              <span class="range-val mono" id="terRangeVal">0.60%</span>
+              <input type="range" id="terRange" min="0.05" max="2" step="0.01" value="2" oninput="renderTable()">
+              <span class="range-val mono" id="terRangeVal">2.00%</span>
             </div>
           </div>
 
@@ -402,6 +404,8 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
         </div>
         <div class="table-toolbar" style="margin-top:-4px;flex-wrap:wrap;">
           <button class="filter-toggle" style="display:inline-flex;" id="yahooBtn" onclick="refreshFromYahoo()">↻ Actualiser depuis le backend</button>
+          <button class="filter-toggle" style="display:inline-flex;" onclick="exportFundList()">⬇ Sauvegarder ma liste</button>
+          <label class="filter-toggle" style="display:inline-flex;cursor:pointer;">⬆ Restaurer ma liste<input type="file" accept=".json,application/json" style="display:none;" onchange="importFundList(this)"></label>
           <div class="invest-input" style="margin:0;padding:5px 10px;">
             <span style="white-space:nowrap;">Backend :</span>
             <input type="text" id="backendUrl" value="" placeholder="laisser vide si héberg. avec cette page" style="width:220px;font-size:12.5px;">
@@ -454,6 +458,39 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
 
     </div>
   </div>
+  </div>
+
+  <div class="page active" id="page-mois">
+    <div class="panel">
+      <div class="panel-title">1 · Montant à investir ce mois-ci</div>
+      <input type="number" id="moisAmount" class="search-input" min="1" step="1" value="100" oninput="moisSaveAmount()" style="max-width:220px;">
+      <div class="note">Montant constant, une fois par mois. Il est mémorisé sur cet appareil.</div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">2 · Parmi quels fonds ?</div>
+      <div id="moisFunds"></div>
+      <div class="note">Seuls les fonds dont les données sont chargées apparaissent. Pour en ajouter : onglet Explorer.</div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">3 · Méthode de répartition</div>
+      <select id="moisMethod" class="search-input">
+        <option value="riskParity">Parité de risque (recommandé : stable, chaque fonds pèse autant dans le risque)</option>
+        <option value="minVariance">Variance minimale (réduit le risque au maximum)</option>
+        <option value="equal">Poids égaux (le plus simple)</option>
+        <option value="sharpe">Sharpe maximal (très sensible au passé, déconseillé)</option>
+      </select>
+      <button class="run-btn" id="moisBtn" onclick="moisCalculer()">Calculer mon achat du mois</button>
+      <div id="moisResult" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
+  <div class="page" id="page-suivi">
+    <div class="panel">
+      <div class="panel-title">Mon portefeuille</div>
+      <div class="note" style="margin-bottom:10px;">Importez l’export de transactions Trade Republic (Profil → Relevés de compte → Export des transactions). Le fichier est lu uniquement dans votre navigateur : il n’est ni envoyé, ni enregistré. Premier mois : rien à importer.</div>
+      <input type="file" id="suiviFile" accept=".csv,text/csv" onchange="suiviImport(this)">
+      <div id="suiviResult" style="margin-top:14px;"></div>
+    </div>
   </div>
 
   <div class="page" id="page-graphique">
@@ -814,14 +851,23 @@ function refreshCategoriesUI(){
 function loadCustomETFs(){
   let saved = [];
   try{ saved = JSON.parse(localStorage.getItem('customETFs') || '[]'); }catch(e){ saved = []; }
-  saved.forEach(a=>{
-    a.liveData = !!a.liveData; a.lastError=null; a.custom = true;
-    a.sharpe = a.ret/Math.max(a.vol,0.05);
-    ASSETS.push(a);
+  // Seule l'identité du fonds est mémorisée (nom, ticker, catégorie...) :
+  // les cours et statistiques sont recalculés à chaque « Actualiser ».
+  saved.forEach(f=>{
+    ASSETS.push({
+      id:f.id, name:f.name, isin:f.isin || ('CUSTOM-'+f.yahooSymbol), category:f.category || 'Autre',
+      index:f.index || f.name, ter:f.ter!=null?f.ter:null, fundSize:f.fundSize!=null?f.fundSize:null,
+      dist:f.dist || 'Capitalisant', currency:'EUR', region:{}, yahooSymbol:f.yahooSymbol || null, custom:true,
+      liveData:false, lastError:null, ret:null, vol:null, sharpe:null,
+    });
   });
 }
 function saveCustomETFs(){
-  const custom = ASSETS.filter(a=>a.custom);
+  const custom = ASSETS.filter(a=>a.custom).map(a=>({
+    id:a.id, name:a.name, isin:a.isin, category:a.category, index:a.index,
+    ter:a.ter!=null?a.ter:null, fundSize:a.fundSize!=null?a.fundSize:null,
+    dist:a.dist, yahooSymbol:a.yahooSymbol || null,
+  }));
   localStorage.setItem('customETFs', JSON.stringify(custom));
 }
 loadCustomETFs();
@@ -985,7 +1031,7 @@ function initFilters(){
 function resetFilters(){
   state.cats = new Set(CATS); state.dist = new Set(['Capitalisant','Distribuant']); state.ccy = new Set(['EUR','USD']);
   document.getElementById('searchInput').value='';
-  document.getElementById('terRange').value = 0.6;
+  document.getElementById('terRange').value = 2;
   document.getElementById('fundRange').value = 0;
   initFilters(); renderTable();
 }
@@ -1004,8 +1050,8 @@ function filteredAssets(){
     if(!state.cats.has(a.category)) return false;
     if(!state.dist.has(a.dist)) return false;
     if(!state.ccy.has(a.currency)) return false;
-    if(a.ter > terMax) return false;
-    if(a.fundSize < fundMin) return false;
+    if(a.ter != null && a.ter > terMax) return false;
+    if(a.fundSize != null && a.fundSize < fundMin) return false;
     if(term && !(a.name.toLowerCase().includes(term) || a.isin.toLowerCase().includes(term) || a.index.toLowerCase().includes(term))) return false;
     return true;
   });
@@ -3525,5 +3571,298 @@ renderChartTray();
   }
 })();
 </script>
+<script>
+/* =====================================================================
+   11. CE MOIS-CI + MON SUIVI + MÉMOIRE DE LA LISTE DE FONDS
+   Confidentialité : le CSV Trade Republic est lu UNIQUEMENT dans ce
+   navigateur (FileReader). Il n'est ni envoyé au serveur, ni enregistré :
+   seule la liste des fonds suivis (nom, ticker, catégorie) est mémorisée.
+   ===================================================================== */
+const MOIS = { holdings: null, info: null };
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function eur(v){ return (v==null||isNaN(v)) ? '—' : v.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
+function pct1(v){ return (v==null||isNaN(v)) ? '—' : v.toFixed(1).replace('.',',')+' %'; }
+function numOrNull(x){
+  if(x==null) return null;
+  const s = String(x).trim().replace(/\s/g,'').replace(',','.');
+  if(s==='') return null;
+  const n = parseFloat(s);
+  return isNaN(n) ? null : n;
+}
+
+/* ---------- Mémoire de la liste de fonds (identité seulement) ---------- */
+function fundIdentity(a){
+  return { id:a.id, name:a.name, isin:a.isin, category:a.category, index:a.index,
+           ter:a.ter!=null?a.ter:null, fundSize:a.fundSize!=null?a.fundSize:null,
+           dist:a.dist, yahooSymbol:a.yahooSymbol||null, custom:true };
+}
+function exportFundList(){
+  const list = ASSETS.filter(a=>a.custom).map(fundIdentity);
+  const blob = new Blob([JSON.stringify({version:1, funds:list}, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = 'mes-fonds.json';
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+}
+function importFundList(input){
+  const file = input.files && input.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    const status = document.getElementById('yahooStatus');
+    try{
+      const data = JSON.parse(reader.result);
+      const funds = Array.isArray(data) ? data : (data.funds||[]);
+      let added = 0;
+      funds.forEach(f=>{
+        if(!f || !f.name || !(f.yahooSymbol||f.isin)) return;
+        if(ASSETS.some(a=>a.id===f.id || (f.yahooSymbol && a.yahooSymbol===f.yahooSymbol))) return;
+        ASSETS.push({ id:f.id||('custom-'+Date.now()+'-'+added), name:f.name, isin:f.isin||('CUSTOM-'+f.yahooSymbol),
+          category:f.category||'Autre', index:f.index||f.name, ter:f.ter!=null?f.ter:null, fundSize:f.fundSize!=null?f.fundSize:null,
+          dist:f.dist||'Capitalisant', currency:'EUR', region:{}, yahooSymbol:f.yahooSymbol||null, custom:true,
+          liveData:false, lastError:null, ret:null, vol:null, sharpe:null });
+        state.cats.add(f.category||'Autre');
+        added++;
+      });
+      saveCustomETFs(); refreshCategoriesUI(); initFilters(); renderTable(); moisRender();
+      status.textContent = added + ' fonds restauré(s) depuis le fichier. Cliquez sur « Actualiser » pour récupérer leurs données.';
+    }catch(e){
+      status.textContent = 'Fichier de liste de fonds illisible : ' + e.message;
+    }
+    input.value = '';
+  };
+  reader.readAsText(file);
+}
+
+/* ---------- Lecture du CSV Trade Republic (local) ---------- */
+function parseCSV(text){
+  text = text.replace(/^\uFEFF/, '');
+  const firstLine = text.split(/\r?\n/)[0] || '';
+  const delim = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
+  const rows = []; let row = [], cur = '', q = false;
+  for(let i=0;i<text.length;i++){
+    const c = text[i];
+    if(q){
+      if(c==='"'){ if(text[i+1]==='"'){ cur+='"'; i++; } else q=false; }
+      else cur += c;
+    }else if(c==='"') q = true;
+    else if(c===delim){ row.push(cur); cur=''; }
+    else if(c==='\n'){ row.push(cur); rows.push(row); row=[]; cur=''; }
+    else if(c!=='\r') cur += c;
+  }
+  if(cur!=='' || row.length){ row.push(cur); rows.push(row); }
+  return rows.filter(r=>r.some(x=>x!==''));
+}
+function parseTradeRepublic(text){
+  const rows = parseCSV(text);
+  if(rows.length < 2) throw new Error('fichier vide');
+  const head = rows[0].map(h=>h.trim().toLowerCase());
+  const col = name => head.indexOf(name);
+  if(col('type')<0 || col('date')<0) throw new Error('colonnes « date » et « type » introuvables : est-ce bien l’export de transactions Trade Republic ?');
+  const get = (r,name)=>{ const i=col(name); return i>=0 ? (r[i]||'').trim() : ''; };
+  const pos = {}; let cashRows = 0; const unknown = []; let tradeRows = 0;
+  rows.slice(1).forEach(r=>{
+    const type = get(r,'type').toUpperCase();
+    const shares = numOrNull(get(r,'shares')), price = numOrNull(get(r,'price')), amount = numOrNull(get(r,'amount'));
+    const symbol = get(r,'symbol'), name = get(r,'name');
+    const isTrade = shares!=null && shares!==0 && (symbol || name);
+    if(!isTrade){ cashRows++; return; }
+    if(/DIVIDEND|DIVIDENDE|INTEREST|TAX/.test(type)){ cashRows++; return; }
+    let sign = 0;
+    if(/SELL|VENTE|VERKAUF/.test(type)) sign = -1;
+    else if(/BUY|ACHAT|KAUF|PURCHASE|SAVING|PLAN|EXECUT/.test(type)) sign = 1;
+    else if(amount!=null && amount<0) sign = 1;
+    else if(amount!=null && amount>0) sign = -1;
+    if(sign===0){ unknown.push({date:get(r,'date'), type, name:name||symbol}); return; }
+    tradeRows++;
+    const key = (symbol || name).toUpperCase();
+    const p = pos[key] || (pos[key] = {key, symbol, name:name||symbol, shares:0, invested:0, lastPrice:null});
+    p.shares += sign*Math.abs(shares);
+    if(amount!=null) p.invested += sign*Math.abs(amount);
+    else if(price!=null) p.invested += sign*Math.abs(shares)*price;
+    if(price!=null) p.lastPrice = price;
+  });
+  return { positions:Object.values(pos).filter(p=>Math.abs(p.shares)>1e-9), cashRows, tradeRows, unknown };
+}
+function matchAsset(p){
+  const sym = (p.symbol||'').toUpperCase(), nm = (p.name||'').toLowerCase();
+  return ASSETS.find(a => (sym && (a.isin.toUpperCase()===sym || (a.yahooSymbol||'').toUpperCase()===sym))
+                      || (nm && a.name.toLowerCase()===nm)) || null;
+}
+function positionValue(p, asset){
+  if(asset && asset.last_price_eur!=null) return {value:p.shares*asset.last_price_eur, approx:false};
+  if(p.lastPrice!=null) return {value:p.shares*p.lastPrice, approx:true};
+  return {value:null, approx:false};
+}
+function suiviImport(input){
+  const file = input.files && input.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    try{ MOIS.info = parseTradeRepublic(reader.result); MOIS.holdings = MOIS.info.positions; MOIS.error = null; }
+    catch(e){ MOIS.info = null; MOIS.holdings = null; MOIS.error = e.message; }
+    suiviRender(); moisRender();
+    input.value = '';
+  };
+  reader.readAsText(file);
+}
+function suiviReset(){ MOIS.holdings = null; MOIS.info = null; MOIS.error = null; suiviRender(); moisRender(); }
+
+function suiviRender(){
+  const el = document.getElementById('suiviResult');
+  if(!el) return;
+  if(MOIS.error){ el.innerHTML = `<div class="note" style="color:var(--rose);">Import impossible : ${esc(MOIS.error)}</div>`; return; }
+  if(!MOIS.info){ el.innerHTML = '<div class="note">Aucun fichier chargé. Premier mois : rien à importer, passez directement à « Ce mois-ci ».</div>'; return; }
+  const info = MOIS.info;
+  let html = `<div class="note" style="margin-bottom:10px;">Fichier lu sur cet appareil uniquement : ${info.tradeRows} opération(s) d’achat/vente, ${info.cashRows} ligne(s) d’espèces (virements, intérêts…) ignorée(s).</div>`;
+  if(!info.positions.length){
+    html += '<div class="note">Aucune position détenue pour l’instant (aucun achat de fonds dans le fichier).</div>';
+  }else{
+    let total = 0, invested = 0, anyApprox = false; const rows = [];
+    info.positions.forEach(p=>{
+      const a = matchAsset(p), v = positionValue(p,a);
+      if(v.value!=null) total += v.value; if(v.approx) anyApprox = true;
+      invested += p.invested; rows.push({p,a,v});
+    });
+    const gain = total - invested;
+    html += `<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:12px;">
+      <div><div class="note">Valeur actuelle</div><b style="font-size:20px;">${eur(total)}</b></div>
+      <div><div class="note">Investi (net)</div><b style="font-size:20px;">${eur(invested)}</b></div>
+      <div><div class="note">Gain / perte</div><b style="font-size:20px;color:${gain>=0?'var(--teal)':'var(--rose)'};">${eur(gain)}${invested>0?' ('+pct1(gain/invested*100)+')':''}</b></div></div>`;
+    html += '<div class="table-scroll"><table><thead><tr><th>Fonds</th><th>Parts</th><th>Valeur</th><th>Poids</th></tr></thead><tbody>';
+    rows.forEach(({p,a,v})=>{
+      html += `<tr><td>${esc(a?a.name:p.name)}${a?'':' <span class="note">(absent de votre liste : ajoutez-le dans Explorer pour le valoriser)</span>'}</td>
+        <td class="mono">${p.shares.toFixed(4)}</td><td class="mono">${eur(v.value)}${v.approx?' *':''}</td>
+        <td class="mono">${v.value!=null&&total>0?pct1(v.value/total*100):'—'}</td></tr>`;
+    });
+    html += '</tbody></table></div>';
+    if(anyApprox) html += '<div class="note">* valorisé au dernier prix du fichier, faute de cours à jour (actualisez les données dans Explorer).</div>';
+  }
+  if(info.unknown.length){
+    html += `<div class="note" style="color:var(--amber);margin-top:10px;">${info.unknown.length} ligne(s) non comprise(s), non comptées : ` +
+      info.unknown.slice(0,8).map(u=>`${esc(u.date)} ${esc(u.type)} ${esc(u.name)}`).join(' · ') + '</div>';
+  }
+  html += '<button class="filter-toggle" style="display:inline-flex;margin-top:10px;" onclick="suiviReset()">Oublier ce fichier</button>';
+  el.innerHTML = html;
+}
+
+/* ---------- Ce mois-ci ---------- */
+function moisHoldingsByAsset(){
+  const map = {};
+  (MOIS.holdings||[]).forEach(p=>{
+    const a = matchAsset(p); if(!a) return;
+    const v = positionValue(p,a);
+    map[a.id] = (map[a.id]||0) + (v.value||0);
+  });
+  return map;
+}
+function moisRender(){
+  const box = document.getElementById('moisFunds');
+  if(!box) return;
+  const live = ASSETS.filter(isFundLive);
+  if(!live.length){
+    box.innerHTML = `<div class="note">Aucun fonds avec données pour l’instant. <a href="#" onclick="refreshFromYahoo();return false;" style="color:var(--teal);">Actualiser maintenant</a> (jusqu’à une minute si le serveur se réveille), ou ajoutez des fonds dans l’onglet Explorer.</div>`;
+    return;
+  }
+  box.innerHTML = live.map(a=>`<label style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;cursor:pointer;">
+      <input type="checkbox" class="chk" ${state.selected.has(a.id)?'checked':''} onchange="moisToggle('${a.id}', this.checked)">
+      <span style="flex:1;min-width:0;">${esc(a.name)}</span>
+      <span class="mono note" style="white-space:nowrap;">${a.ret!=null?pct1(a.ret):'—'} · vol ${a.vol!=null?pct1(a.vol):'—'}</span></label>`).join('');
+}
+function moisToggle(id, on){
+  if(on) state.selected.add(id); else state.selected.delete(id);
+  try{ renderTable(); }catch(e){}
+}
+function moisSaveAmount(){ try{ localStorage.setItem('monthlyAmount', document.getElementById('moisAmount').value); }catch(e){} }
+
+function sumArr(a){ return a.reduce((s,x)=>s+x,0); }
+function allocateMonthly(w, V, M){
+  const T = sumArr(V) + M;
+  const gap = w.map((wi,i)=>Math.max(0, wi*T - V[i]));
+  const G = sumArr(gap);
+  if(G<=1e-9) return w.map(wi=>wi*M);
+  if(G>=M) return gap.map(g=>g*M/G);
+  const rest = M - G;
+  return gap.map((g,i)=>g + rest*w[i]);
+}
+function roundToCents(vals, total){
+  const cents = Math.round(total*100);
+  const raw = vals.map(v=>v*100);
+  const fl = raw.map(Math.floor);
+  let left = cents - sumArr(fl);
+  const order = raw.map((v,i)=>[v-Math.floor(v), i]).sort((a,b)=>b[0]-a[0]);
+  for(let k=0; left>0 && k<order.length; k++, left--) fl[order[k][1]]++;
+  return fl.map(c=>c/100);
+}
+async function moisCalculer(){
+  const out = document.getElementById('moisResult');
+  const M = numOrNull(document.getElementById('moisAmount').value);
+  if(!(M>0)){ out.innerHTML = '<div class="note" style="color:var(--rose);">Indiquez un montant mensuel supérieur à 0.</div>'; return; }
+  moisSaveAmount();
+  const sel = [...state.selected].map(id=>ASSETS.find(a=>a.id===id)).filter(a=>a && isFundLive(a));
+  if(!sel.length){ out.innerHTML = '<div class="note" style="color:var(--rose);">Cochez au moins un fonds ci-dessus.</div>'; return; }
+  const btn = document.getElementById('moisBtn'); btn.disabled = true;
+  out.innerHTML = '<div class="note">Calcul en cours (récupération des cours)…</div>';
+  const method = document.getElementById('moisMethod').value;
+  let list = sel, w = sel.map(()=>1/sel.length), usedNote = '', methodLabel = 'poids égaux';
+  try{
+    if(sel.length>=2 && method!=='equal'){
+      const hist = await fetchFundHistories(sel);
+      const ok = hist.filter(h=>!h.error);
+      const okList = sel.filter(a=>ok.some(h=>h.id===a.id));
+      const since = new Date(); since.setFullYear(since.getFullYear()-5);
+      const stats = okList.length>=2 ? muSigmaFromAlignedPrices(alignSeries(ok, since.toISOString().slice(0,10), null).aligned, 52) : null;
+      if(stats){
+        const obj = makeObjective(method, stats.mu, stats.Sigma, {});
+        const best = cmaes(obj, okList.length, {maxGen:100});
+        list = okList; w = softmax(best.x);
+        methodLabel = ({riskParity:'parité de risque', minVariance:'variance minimale', sharpe:'ratio de Sharpe maximal'})[method];
+        usedNote = `${stats.n_obs} semaines de cours communes (5 ans max).`;
+        const dropped = sel.filter(a=>!okList.includes(a));
+        if(dropped.length) usedNote += ` Exclu(s) faute d’historique : ${dropped.map(a=>a.name).join(', ')}.`;
+      }else{
+        usedNote = 'Historique commun insuffisant : repli sur des poids égaux.';
+      }
+    }
+  }catch(e){ usedNote = 'Calcul statistique impossible (' + e.message + ') : repli sur des poids égaux.'; }
+
+  const byAsset = moisHoldingsByAsset();
+  const V = list.map(a=>byAsset[a.id]||0);
+  const hasPositions = sumArr(V) > 0;
+  const buyRaw = allocateMonthly(w, V, M);
+  const buy = roundToCents(buyRaw, M);
+  const T = sumArr(V) + M;
+  let html = `<div class="note" style="margin-bottom:8px;">Méthode : <b>${methodLabel}</b>. ${esc(usedNote)} ${hasPositions ? 'Les achats comblent d’abord les fonds sous-pondérés par rapport à la cible.' : 'Aucune position connue : la répartition suit directement la cible.'}</div>`;
+  html += '<div class="table-scroll"><table><thead><tr><th>Fonds</th><th>Cible</th><th>Actuel</th><th>À acheter</th><th>≈ parts</th></tr></thead><tbody>';
+  list.forEach((a,i)=>{
+    const px = a.last_price_eur;
+    html += `<tr><td>${esc(a.name)}</td><td class="mono">${pct1(w[i]*100)}</td>
+      <td class="mono">${hasPositions ? pct1(V[i]/sumArr(V)*100) : '0,0 %'}</td>
+      <td class="mono"><b>${eur(buy[i])}</b></td><td class="mono">${px? (buy[i]/px).toFixed(3):'—'}</td></tr>`;
+  });
+  html += `<tr><td><b>Total</b></td><td></td><td></td><td class="mono"><b>${eur(sumArr(buy))}</b></td><td></td></tr></tbody></table></div>`;
+  const outside = (MOIS.holdings||[]).filter(p=>{ const a=matchAsset(p); return a && !list.includes(a); });
+  if(outside.length) html += `<div class="note" style="color:var(--amber);">Positions non prises en compte (fonds non cochés) : ${outside.map(p=>esc(p.name)).join(', ')}.</div>`;
+  html += `<div class="note" style="margin-top:8px;">Ces calculs reposent sur des performances passées, qui ne garantissent pas les performances futures : c’est une règle de répartition, pas une prévision. Vérifiez l’éligibilité PEA, le montant minimum d’ordre et l’achat fractionné sur Trade Republic avant d’ordonner.</div>`;
+  out.innerHTML = html;
+  btn.disabled = false;
+}
+
+/* ---------- Démarrage ---------- */
+(function initMois(){
+  try{ const saved = localStorage.getItem('monthlyAmount'); if(saved) document.getElementById('moisAmount').value = saved; }catch(e){}
+  // Demande au navigateur de ne pas purger les données du site (aide sur Safari).
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+  // Après chaque actualisation, rafraîchir les écrans « Ce mois-ci » et « Mon suivi ».
+  const _refresh = window.refreshFromYahoo;
+  window.refreshFromYahoo = async function(){ await _refresh(); try{ moisRender(); suiviRender(); }catch(e){} };
+  moisRender(); suiviRender();
+  // Récupère automatiquement les données à l'ouverture (le premier appel peut prendre ~1 min).
+  setTimeout(()=>{ window.refreshFromYahoo(); }, 400);
+})();
+</script>
+
 </body>
 </html>
