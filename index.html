@@ -298,14 +298,25 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
    basculer sur un autre format d'affichage. */
 .fund-cards{display:none;}
 #printSheet{display:none;}
+.invest-input{flex-wrap:wrap;} .invest-input span:first-child{flex:1 1 100%;}
 @media print{
+  @page{margin:12mm;}
   body > *:not(#printSheet){display:none !important;}
   html,body{background:#fff !important;}
-  #printSheet{display:block !important;color:#111;font-family:Arial,Helvetica,sans-serif;font-size:12px;padding:0;}
-  #printSheet h1{font-size:20px;margin:0 0 4px;} #printSheet h2{font-size:14px;margin:16px 0 6px;border-bottom:1px solid #999;padding-bottom:2px;}
-  #printSheet .ps-sub{color:#555;margin-bottom:8px;} #printSheet table{width:100%;border-collapse:collapse;}
-  #printSheet th,#printSheet td{border:1px solid #bbb;padding:5px 7px;text-align:left;} #printSheet img{max-width:100%;page-break-inside:avoid;}
-  #printSheet .ps-note{margin-top:18px;color:#555;font-size:10.5px;}
+  #printSheet{display:block !important;color:#111;font-family:Arial,Helvetica,sans-serif;font-size:11px;padding:0;}
+  #printSheet h1{font-size:20px;margin:0 0 4px;} #printSheet h2{font-size:14px;margin:14px 0 6px;border-bottom:1px solid #999;padding-bottom:2px;break-after:avoid;}
+  #printSheet .ps-sub{color:#555;margin-bottom:8px;} #printSheet table{width:100%;border-collapse:collapse;margin:4px 0;}
+  #printSheet th,#printSheet td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top;} #printSheet tr{break-inside:avoid;}
+  #printSheet .panel{display:block !important;background:none !important;border:none !important;padding:0 !important;margin:16px 0 0 !important;overflow:visible !important;max-width:none !important;}
+  #printSheet .panel *{color:#111 !important;box-shadow:none !important;}
+  #printSheet .panel *:not([style*="background"]){background:transparent !important;}
+  #printSheet .panel,#printSheet .panel *{border-color:#ccc !important;}
+  #printSheet .panel-title{font-size:14px !important;font-weight:700;border-bottom:1px solid #999;padding-bottom:2px;margin-bottom:8px !important;break-after:avoid;}
+  #printSheet .table-scroll{overflow:visible !important;max-height:none !important;} #printSheet .chart-box{height:auto !important;}
+  #printSheet th,#printSheet thead th,#printSheet td{position:static !important;top:auto !important;left:auto !important;} #printSheet thead{display:table-header-group;}
+  #printSheet img{display:block;max-width:100%;max-height:9cm;width:auto;height:auto;margin:6px auto;break-inside:avoid;}
+  #printSheet .donut-box{height:auto !important;width:auto !important;} #printSheet .alloc-wrap{display:block !important;}
+  #printSheet .ps-note{margin-top:18px;color:#555 !important;font-size:10px;}
 }
 </style>
 </head>
@@ -615,6 +626,29 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
       <div id="buyResult"></div>
       <button class="run-btn" onclick="exportPdfSheet()">📄 Exporter la fiche en PDF</button>
       <div class="note">Ouvre la fenêtre d’impression : choisissez « Enregistrer en PDF ». Sur iPhone, utilisez l’icône Partager de l’aperçu d’impression.</div>
+    </div>
+
+    <div class="panel" id="compPanel" style="display:none;">
+      <div class="panel-title">Comparatif des méthodes statistiques</div>
+      <div id="compBody"></div>
+    </div>
+
+    <div class="panel" id="clusterPanel" style="display:none;">
+      <div class="panel-title">Familles de fonds corrélés</div>
+      <div class="range-row" style="margin-bottom:10px;">
+        <span class="note">Seuil de corrélation pour former un groupe</span>
+        <input type="range" id="clusterThr" min="0.5" max="0.95" step="0.01" value="0.8" oninput="renderClusters()">
+        <span class="range-val mono" id="clusterThrVal">0,80</span>
+      </div>
+      <div id="clusterBody"></div>
+    </div>
+
+    <div class="panel" id="suggestPanel" style="display:none;">
+      <div class="panel-title">Fonds complémentaires suggérés</div>
+      <div class="note" style="margin-bottom:10px;">Parmi les autres fonds de votre liste, lesquels diversifieraient le plus votre portefeuille ? Le calcul récupère leurs cours (quelques secondes par fonds).</div>
+      <button class="run-btn" id="sugBtn" onclick="runSuggestions()">Chercher des fonds complémentaires</button>
+      <div class="note" id="sugStatus" style="margin-top:8px;"></div>
+      <div id="sugBody"></div>
     </div>
 
     <div class="panel" id="riskAnalysisPanel" style="display:none;">
@@ -3832,11 +3866,93 @@ function renderBuyPanel(){
   document.getElementById('buyResult').innerHTML = html;
 }
 
+/* ---------- Comparatif des méthodes statistiques ----------
+   Même covariance et même période pour toutes les méthodes. Comparaison
+   « dans l'échantillon » : les poids sont calculés sur la période simulée,
+   donc elle flatte le passé (surtout le Sharpe maximal) et ne prédit rien. */
+const COMP_METHODS = [
+  {id:'equal', label:'Poids égaux'},
+  {id:'riskParity', label:'Parité de risque'},
+  {id:'minVariance', label:'Variance minimale'},
+  {id:'sharpe', label:'Sharpe maximal'},
+];
+function backtestMonthly(aligned, dates, w){
+  const n = w.length, units = new Array(n).fill(0);
+  let invested = 0, lastMonth = null, worst = 0, count = 0, firstIdx = null; const flows = [];
+  for(let t=0;t<dates.length;t++){
+    const px = aligned.map(s=>s[t]);
+    if(px.some(p=>p==null||!(p>0))) continue;
+    const month = dates[t].slice(0,7);
+    if(month!==lastMonth){
+      lastMonth = month;
+      for(let i=0;i<n;i++) units[i] += w[i]/px[i];
+      invested += 1; count++; if(firstIdx==null) firstIdx = t;
+      flows.push(new Date(dates[t]).getTime());
+    }
+    const val = units.reduce((s,u,i)=>s+u*px[i],0);
+    if(invested>0) worst = Math.min(worst, val/invested - 1);
+  }
+  if(count<6) return null;
+  const lastPx = aligned.map(s=>{ for(let t=dates.length-1;t>=0;t--) if(s[t]!=null) return s[t]; return null; });
+  const final = units.reduce((s,u,i)=>s+u*lastPx[i],0);
+  const endT = new Date(dates[dates.length-1]).getTime();
+  const yrs = flows.map(f=>(endT-f)/(365.25*86400000));
+  let lo=-0.95, hi=10;
+  for(let k=0;k<80;k++){
+    const r=(lo+hi)/2; const fv = yrs.reduce((s,y)=>s+Math.pow(1+r,y),0);
+    if(fv<final) lo=r; else hi=r;
+  }
+  return { invested, final, worst, irr:(lo+hi)/2, months:count, from:dates[firstIdx], to:dates[dates.length-1] };
+}
+function computeComparison(){
+  const cp = (typeof currentPortfolio!=='undefined') ? currentPortfolio : null;
+  if(!cp || cp.list.length<2) return null;
+  if(cp.compRows) return cp.compRows;
+  const {list, mu, Sigma, histories} = cp, n = list.length;
+  const win = resolveLookbackWindow();
+  const al = alignSeries(histories, win.start, win.end);
+  const rows = COMP_METHODS.map(m=>{
+    let w;
+    if(m.id==='equal') w = list.map(()=>1/n);
+    else w = softmax(cmaes(makeObjective(m.id, mu, Sigma, {}), n, {maxGen:80}).x);
+    const ret = vDot(w, mu), vol = Math.sqrt(Math.max(vDot(w, matVec(Sigma,w)), 1e-9));
+    return { ...m, w, ret, vol, ratio: ret/vol, bt: backtestMonthly(al.aligned, al.masterDates, w) };
+  });
+  cp.compRows = rows;
+  return rows;
+}
+function renderComparison(){
+  const panel = document.getElementById('compPanel'), body = document.getElementById('compBody');
+  if(!panel) return;
+  let rows = null;
+  try{ rows = computeComparison(); }catch(e){ console.warn('Comparatif impossible', e); }
+  if(!rows){ panel.style.display='none'; return; }
+  panel.style.display='block';
+  const M = numOrNull(document.getElementById('investAmount').value) || 100;
+  const cp = currentPortfolio, list = cp.list;
+  const ref = rows.find(r=>r.bt);
+  let h = `<div class="note" style="margin-bottom:8px;">Mêmes fonds, mêmes données, quatre façons de répartir. Rendement et volatilité sont des estimations sur l’historique ; la dernière colonne simule un plan de ${eur(M)} par mois sur ${ref?`${ref.bt.months} mois (du ${esc(ref.bt.from)} au ${esc(ref.bt.to)})`:'la période disponible'}.</div>`;
+  h += '<div class="table-scroll"><table><thead><tr><th>Méthode</th><th>Rend. estimé</th><th>Volatilité</th><th>Rend./vol.</th><th>Rendement du plan (annualisé)</th><th>Pire perte latente</th><th>Valeur finale</th></tr></thead><tbody>';
+  rows.forEach(r=>{
+    const bt = r.bt;
+    h += `<tr><td><b>${esc(r.label)}</b></td><td class="mono">${pct1(r.ret*100)}</td><td class="mono">${pct1(r.vol*100)}</td><td class="mono">${r.ratio.toFixed(2).replace('.',',')}</td>
+      <td class="mono">${bt?pct1(bt.irr*100):'—'}</td><td class="mono">${bt?pct1(bt.worst*100):'—'}</td>
+      <td class="mono">${bt?eur(bt.final*M)+' <span class="note">pour '+eur(bt.invested*M)+' versés</span>':'—'}</td></tr>`;
+  });
+  h += '</tbody></table></div>';
+  h += '<div class="table-scroll" style="margin-top:12px;"><table><thead><tr><th>Poids par fonds</th>' + rows.map(r=>`<th>${esc(r.label)}</th>`).join('') + '</tr></thead><tbody>';
+  list.forEach((a,i)=>{ h += `<tr><td>${esc(a.name)}</td>` + rows.map(r=>`<td class="mono">${pct1(r.w[i]*100)}</td>`).join('') + '</tr>'; });
+  h += '</tbody></table></div>';
+  h += `<div class="note" style="margin-top:8px;"><b>À lire avec prudence :</b> les poids sont calculés sur la même période que celle simulée, ce qui avantage mécaniquement les méthodes qui « courent après » le passé (surtout Sharpe maximal). Sur un historique court, les écarts entre méthodes sont surtout du bruit. Le poids égal et la parité de risque sont les plus stables d’un mois à l’autre. Pire perte latente = pire écart entre la valeur du portefeuille et les sommes versées.</div>`;
+  body.innerHTML = h;
+}
+
 /* ---------- Export PDF (fiche mensuelle) ----------
-   La fiche est construite dans le navigateur puis imprimée via la boîte de
-   dialogue du système (« Enregistrer en PDF »). Rien n'est envoyé au serveur. */
-function chartImage(id){
-  const c = document.getElementById(id);
+   La fiche reprend les panneaux affichés sur la page (tableaux + graphiques
+   convertis en images) ; elle est construite dans le navigateur puis imprimée
+   via la boîte de dialogue du système (« Enregistrer en PDF »). Rien n'est
+   envoyé au serveur. */
+function canvasImage(c){
   if(!c || !c.width || !c.height) return null;
   try{
     const t = document.createElement('canvas'); t.width = c.width; t.height = c.height;
@@ -3844,19 +3960,36 @@ function chartImage(id){
     return t.toDataURL('image/png');
   }catch(e){ return null; }
 }
+const PDF_PANELS = ['compPanel','clusterPanel','suggestPanel','resultsPanel','riskAnalysisPanel','frontierPanel','rollingRiskPanel','crisisPanel','portfolioHistoryPanel','rollingWeightsPanel','rollingPerfPanel','monteCarloPanel','withdrawalPanel'];
+function clonePanelForPdf(id){
+  const src = document.getElementById(id);
+  if(!src || src.style.display==='none') return '';
+  const clone = src.cloneNode(true);
+  clone.removeAttribute('id'); clone.removeAttribute('style');
+  const srcCanvases = src.querySelectorAll('canvas'), cloneCanvases = clone.querySelectorAll('canvas');
+  cloneCanvases.forEach((cv,i)=>{
+    const url = canvasImage(srcCanvases[i]);
+    if(url){ const img = document.createElement('img'); img.src = url; img.alt = ''; cv.replaceWith(img); } else cv.remove();
+  });
+  clone.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+  clone.querySelectorAll('#manualWeightsSection, button, input, select, textarea, .reset-link, .target-slider, .tooltip, .filter-toggle').forEach(el=>el.remove());
+  clone.querySelectorAll('[onclick],[oninput],[onchange]').forEach(el=>{ el.removeAttribute('onclick'); el.removeAttribute('oninput'); el.removeAttribute('onchange'); });
+  // la section « manuel » a un id retiré ci-dessus : on la retire via son titre
+  clone.querySelectorAll('.panel-title').forEach(t=>{ if(/Ajuster les poids manuellement/.test(t.textContent)){ const sec=t.parentElement; if(sec && sec!==clone) sec.remove(); } });
+  return clone.outerHTML;
+}
 function exportPdfSheet(){
   const plan = computeBuyPlan();
   if(!plan){ alert('Lancez d’abord l’optimisation pour générer la fiche.'); return; }
   const {M, list, w, V, buy, hasPositions} = plan;
   const obj = (OBJECTIVES.find(o=>o.id===state.objective)||{}).t || state.objective;
   const lookback = (typeof resolveLookbackWindow==='function') ? resolveLookbackWindow().label : '';
-  const now = new Date();
-  const dateStr = now.toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
+  const dateStr = new Date().toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
   const tot = sumArr(V);
-  const txt = id => { const e = document.getElementById(id); return e ? e.textContent : '—'; };
+  try{ renderComparison(); }catch(e){}
   let h = `<h1>Fiche d’investissement mensuel</h1><div class="ps-sub">${esc(dateStr)} — montant du mois : ${eur(M)}</div>
-    <h2>Paramètres</h2><ul><li>Méthode : ${esc(obj)}</li><li>Période de cours : ${esc(lookback)}</li>
-    <li>Rendement attendu : ${esc(txt('resRet'))} · Volatilité attendue : ${esc(txt('resVol'))} · Rendement/volatilité : ${esc(txt('resSharpe'))}</li></ul>
+    <h2>Paramètres</h2><ul><li>Méthode : ${esc(obj)}</li><li>Période de cours demandée : ${esc(lookback)}</li>
+    <li>Fonds : ${list.map(a=>esc(a.name)).join(' · ')}</li></ul>
     <h2>Achat du mois</h2><table><thead><tr><th>Fonds</th><th>Cible</th><th>Actuel</th><th>À acheter</th><th>≈ parts</th></tr></thead><tbody>`;
   list.forEach((a,i)=>{
     h += `<tr><td>${esc(a.name)}<br><small>${esc(a.isin)}</small></td><td>${pct1(w[i]*100)}</td><td>${hasPositions&&tot>0?pct1(V[i]/tot*100):'0,0 %'}</td><td><b>${eur(buy[i])}</b></td><td>${a.last_price_eur?(buy[i]/a.last_price_eur).toFixed(3):'—'}</td></tr>`;
@@ -3866,12 +3999,146 @@ function exportPdfSheet(){
     let total=0, inv=0; MOIS.holdings.forEach(p=>{ const v=positionValue(p,matchAsset(p)); if(v.value!=null) total+=v.value; inv+=p.invested; });
     h += `<h2>Portefeuille actuel (import Trade Republic)</h2><ul><li>Valeur : ${eur(total)} · investi net : ${eur(inv)} · gain/perte : ${eur(total-inv)}${inv>0?' ('+pct1((total-inv)/inv*100)+')':''}</li></ul>`;
   }
-  [['allocDonut','Répartition cible'],['portfolioHistoryCanvas','Historique simulé'],['frontierScatter','Frontière efficiente'],['monteCarloCanvas','Simulation Monte-Carlo']].forEach(([id,title])=>{
-    const img = chartImage(id); if(img) h += `<h2>${title}</h2><img src="${img}" alt="${title}">`;
-  });
+  PDF_PANELS.forEach(id=>{ h += clonePanelForPdf(id); });
   h += `<p class="ps-note">Basé sur des performances passées, qui ne garantissent pas les performances futures. Document indicatif, non constitutif d’un conseil en investissement. Données : Yahoo Finance.</p>`;
   document.getElementById('printSheet').innerHTML = h;
   window.print();
+}
+
+/* ---------- Familles de fonds corrélés (clustering) + fonds complémentaires ---------- */
+function weeklyLogRets(prices){
+  const r = [];
+  for(let i=1;i<prices.length;i++) r.push((prices[i]>0 && prices[i-1]>0) ? Math.log(prices[i]/prices[i-1]) : null);
+  return r;
+}
+function pairCorr(h1, h2, win){
+  const al = alignSeries([h1,h2], win.start, win.end);
+  if(!al.masterDates.length) return {rho:null, n:0};
+  const r1 = weeklyLogRets(al.aligned[0]), r2 = weeklyLogRets(al.aligned[1]);
+  const x = [], y = [];
+  for(let t=0;t<r1.length;t++) if(r1[t]!=null && r2[t]!=null){ x.push(r1[t]); y.push(r2[t]); }
+  if(x.length<26) return {rho:null, n:x.length};
+  const mx = sumArr(x)/x.length, my = sumArr(y)/y.length;
+  let sxy=0, sxx=0, syy=0;
+  for(let i=0;i<x.length;i++){ sxy+=(x[i]-mx)*(y[i]-my); sxx+=(x[i]-mx)**2; syy+=(y[i]-my)**2; }
+  return {rho: (sxx>0&&syy>0) ? sxy/Math.sqrt(sxx*syy) : null, n:x.length};
+}
+function clusterFunds(rho, threshold){
+  let clusters = rho.map((_,i)=>[i]);
+  const val = (i,j)=> rho[i][j]==null ? 0 : rho[i][j];
+  const avg = (A,B)=>{ let s=0,c=0; A.forEach(i=>B.forEach(j=>{ s+=val(i,j); c++; })); return s/c; };
+  while(clusters.length>1){
+    let best=-2, bi=-1, bj=-1;
+    for(let i=0;i<clusters.length;i++) for(let j=i+1;j<clusters.length;j++){
+      const a = avg(clusters[i], clusters[j]); if(a>best){ best=a; bi=i; bj=j; }
+    }
+    if(best<threshold) break;
+    clusters[bi] = clusters[bi].concat(clusters[bj]); clusters.splice(bj,1);
+  }
+  return clusters.map(c=>{
+    let s=0, k=0; for(let a=0;a<c.length;a++) for(let d=a+1;d<c.length;d++){ s+=val(c[a],c[d]); k++; }
+    return { members:c, avgRho: k? s/k : null };
+  }).sort((p,q)=>q.members.length-p.members.length);
+}
+function clusterItems(){
+  const cp = currentPortfolio; if(!cp) return [];
+  const items = cp.histories.map(h=>({ a: ASSETS.find(x=>x.id===h.id), h, inPortfolio:true })).filter(it=>it.a);
+  (cp.candHist||[]).forEach(h=>{ const a = ASSETS.find(x=>x.id===h.id); if(a) items.push({a, h, inPortfolio:false}); });
+  return items;
+}
+function renderClusters(){
+  const panel = document.getElementById('clusterPanel'), body = document.getElementById('clusterBody');
+  if(!panel) return;
+  const cp = (typeof currentPortfolio!=='undefined') ? currentPortfolio : null;
+  if(!cp || cp.list.length<2){ panel.style.display='none'; return; }
+  panel.style.display='block';
+  const thr = parseFloat(document.getElementById('clusterThr').value);
+  document.getElementById('clusterThrVal').textContent = thr.toFixed(2).replace('.',',');
+  const items = clusterItems();
+  const win = resolveLookbackWindow();
+  cp.corrCache = cp.corrCache || {};
+  const n = items.length, rho = items.map(()=>new Array(items.length).fill(null));
+  for(let i=0;i<n;i++){ rho[i][i]=1; for(let j=i+1;j<n;j++){
+    const key = items[i].a.id+'|'+items[j].a.id;
+    if(!(key in cp.corrCache)) cp.corrCache[key] = pairCorr(items[i].h, items[j].h, win).rho;
+    rho[i][j] = rho[j][i] = cp.corrCache[key];
+  } }
+  const groups = clusterFunds(rho, thr);
+  let html = `<div class="note" style="margin-bottom:8px;">${n} fonds comparés (${items.filter(i=>i.inPortfolio).length} dans votre portefeuille). Un groupe réunit des fonds dont la corrélation moyenne dépasse le seuil : ils évoluent à peu près ensemble. Corrélation sur les rendements hebdomadaires, période commune à chaque paire.</div>`;
+  const dup = [];
+  groups.forEach((g,gi)=>{
+    const best = g.members.reduce((bi,i)=>{
+      const sc = it=>{ const a=it.a; return (a.ret!=null && a.vol>0) ? a.ret/a.vol : -9; };
+      return sc(items[i])>sc(items[bi]) ? i : bi; }, g.members[0]);
+    const inP = g.members.filter(i=>items[i].inPortfolio).length;
+    if(inP>=2) dup.push(gi+1);
+    html += `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;">
+      <div style="font-weight:600;margin-bottom:4px;">Groupe ${gi+1}${g.members.length>1?` — corrélation moyenne ${g.avgRho.toFixed(2).replace('.',',')}`:' — fonds isolé'}</div>` +
+      g.members.map(i=>{ const it=items[i], a=it.a;
+        return `<div style="font-size:12.5px;padding:2px 0;">${esc(a.name)} <span class="note">${it.inPortfolio?'· dans le portefeuille':'· candidat'}${a.ter!=null?' · TER '+a.ter.toFixed(2).replace('.',',')+' %':''}${(g.members.length>1 && i===best)?' · <b>meilleur rendement/risque du groupe</b>':''}</span></div>`; }).join('') + '</div>';
+  });
+  if(dup.length) html += `<div class="note" style="color:var(--amber);">Groupe(s) ${dup.join(', ')} : plusieurs de vos fonds se ressemblent. Les garder tous ensemble diversifie peu ; en conserver un seul par groupe change peu le risque.</div>`;
+  else html += '<div class="note">Aucun de vos fonds ne se ressemble au-delà du seuil choisi.</div>';
+  if(!(cp.candHist&&cp.candHist.length)) html += '<div class="note" style="margin-top:6px;">Pour voir où se situent d’autres fonds de votre liste, lancez la recherche de fonds complémentaires ci-dessous.</div>';
+  body.innerHTML = html;
+}
+function sugShow(){
+  const panel = document.getElementById('suggestPanel');
+  if(!panel) return;
+  const cp = (typeof currentPortfolio!=='undefined') ? currentPortfolio : null;
+  panel.style.display = (cp && cp.list.length>=1) ? 'block' : 'none';
+}
+function portfolioStatsOn(mu, Sigma, w){
+  const ret = vDot(w, mu), vol = Math.sqrt(Math.max(vDot(w, matVec(Sigma,w)),1e-12));
+  return { ret, vol, ratio: ret/vol };
+}
+async function runSuggestions(){
+  const cp = currentPortfolio; if(!cp) return;
+  const status = document.getElementById('sugStatus'), body = document.getElementById('sugBody'), btn = document.getElementById('sugBtn');
+  const inList = new Set(cp.list.map(a=>a.id));
+  const cands = ASSETS.filter(a=>isFundLive(a) && !inList.has(a.id));
+  if(!cands.length){ status.textContent = 'Aucun autre fonds avec données dans votre liste. Ajoutez-en dans l’onglet Explorer (obligations, or, émergents…), puis actualisez.'; return; }
+  btn.disabled = true; body.innerHTML = '';
+  const got = [];
+  for(let i=0;i<cands.length;i++){
+    status.textContent = `Récupération des cours : ${i+1} / ${cands.length} (${cands[i].name})…`;
+    const [h] = await fetchFundHistories([cands[i]]);
+    if(h && !h.error) got.push(h);
+  }
+  cp.candHist = got;
+  const win = resolveLookbackWindow();
+  const rows = [], skipped = [];
+  got.forEach(h=>{
+    const a = ASSETS.find(x=>x.id===h.id);
+    const al = alignSeries([...cp.histories, h], win.start, win.end);
+    const st = al.masterDates.length ? muSigmaFromAlignedPrices(al.aligned, 52) : null;
+    if(!st || st.n_obs<26){ skipped.push(a.name); return; }
+    const n = cp.list.length, w0 = cp.weightsCurrent.concat([0]), w1 = cp.weightsCurrent.map(x=>x*0.9).concat([0.1]);
+    const before = portfolioStatsOn(st.mu, st.Sigma, w0), after = portfolioStatsOn(st.mu, st.Sigma, w1);
+    const cov = vDot(cp.weightsCurrent, st.Sigma[n].slice(0,n));
+    const corrP = cov / (before.vol*Math.sqrt(Math.max(st.Sigma[n][n],1e-12)));
+    rows.push({a, before, after, corrP, n_obs: st.n_obs, gain: after.ratio-before.ratio});
+  });
+  rows.sort((p,q)=>q.gain-p.gain);
+  let html = `<div class="note" style="margin-bottom:8px;">Effet d’un ajout de <b>10 %</b> de chaque fonds candidat à votre portefeuille actuel (les autres poids sont réduits proportionnellement). Classement par gain de rendement/volatilité.</div>`;
+  if(rows.length){
+    html += '<div class="table-scroll"><table><thead><tr><th>Fonds candidat</th><th>Corr. avec le portefeuille</th><th>Volatilité</th><th>Rend./vol.</th><th>Semaines</th><th>Éligibilité</th></tr></thead><tbody>';
+    rows.slice(0,10).forEach(r=>{
+      const fmt = v=>v.toFixed(2).replace('.',',');
+      html += `<tr><td>${esc(r.a.name)}</td><td class="mono">${fmt(r.corrP)}</td>
+        <td class="mono">${pct1(r.before.vol*100)} → <b>${pct1(r.after.vol*100)}</b></td>
+        <td class="mono">${fmt(r.before.ratio)} → <b>${fmt(r.after.ratio)}</b></td>
+        <td class="mono">${r.n_obs}${r.n_obs<104?' ⚠':''}</td>
+        <td>${r.a.custom?'à vérifier (PEA ou CTO)':'PEA (liste de l’app)'}</td></tr>`;
+    });
+    html += '</tbody></table></div>';
+  }else html += '<div class="note">Aucun candidat exploitable (historique commun trop court).</div>';
+  if(skipped.length) html += `<div class="note">Exclus faute d’historique commun suffisant : ${skipped.map(esc).join(', ')}.</div>`;
+  html += `<div class="note" style="margin-top:8px;">⚠ = moins de 2 ans de cours communs : résultat peu fiable. Une corrélation basse sur le passé n’est pas garantie (elle monte souvent en crise), et un bon rendement passé n’en promet pas un futur. L’éligibilité PEA ou CTO n’est pas fournie par Yahoo : vérifiez-la fonds par fonds. Pour diversifier vraiment, pensez aux classes d’actifs différentes (obligations, or, émergents) : ajoutez-les dans l’onglet Explorer pour qu’elles soient évaluées ici.</div>`;
+  body.innerHTML = html;
+  status.textContent = `${got.length} fonds candidats analysés.`;
+  btn.disabled = false;
+  renderClusters();
 }
 
 // Recalcule l'achat quand les poids changent (optimisation, curseurs manuels, retour à l'optimum, montant).
@@ -3879,7 +4146,7 @@ function exportPdfSheet(){
   ['renderMonteCarlo','applyManualWeights','resetToOptimalWeights'].forEach(name=>{
     const orig = window[name];
     if(typeof orig !== 'function') return;
-    window[name] = function(){ const r = orig.apply(this, arguments); try{ renderBuyPanel(); }catch(e){ console.warn(e); } return r; };
+    window[name] = function(){ const r = orig.apply(this, arguments); try{ renderBuyPanel(); setTimeout(()=>{ renderComparison(); renderClusters(); sugShow(); }, 50); }catch(e){ console.warn(e); } return r; };
   });
 })();
 
