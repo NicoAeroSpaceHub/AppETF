@@ -50,7 +50,7 @@ import yfinance as yf
 import pandas as pd
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 app = FastAPI(title="ETF PEA Optimizer — Backend de données", version="1.1")
@@ -69,6 +69,38 @@ _HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.htm
 def serve_frontend():
     with open(_HTML_PATH, "r", encoding="utf-8") as f:
         return f.read()
+
+
+# Chart.js servi par ce serveur lui-même (même domaine que la page) : certains
+# ordinateurs (réseau d'entreprise, bloqueur de publicités, DNS filtrant) bloquent
+# les CDN publics, ce qui empêche l'affichage des graphiques. Le serveur télécharge
+# la bibliothèque une fois (depuis un CDN), la garde en mémoire et la redistribue.
+_CHART_JS_URLS = [
+    "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js",
+    "https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js",
+    "https://unpkg.com/chart.js@4.4.4/dist/chart.umd.min.js",
+]
+_chart_js_cache: dict[str, bytes] = {}
+
+
+@app.get("/vendor/chart.js")
+def serve_chart_js():
+    body = _chart_js_cache.get("body")
+    if body is None:
+        for url in _CHART_JS_URLS:
+            try:
+                r = requests.get(url, timeout=15)
+                if r.status_code == 200 and len(r.content) > 50_000:
+                    body = r.content
+                    _chart_js_cache["body"] = body
+                    break
+            except Exception:
+                continue
+    if body is None:
+        return Response(content="/* Chart.js indisponible */", status_code=503,
+                        media_type="application/javascript")
+    return Response(content=body, media_type="application/javascript",
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 # Tickers Yahoo Finance vérifiés manuellement pour certaines parts

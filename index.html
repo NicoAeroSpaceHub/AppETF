@@ -13,6 +13,8 @@
    <script src="..."> figé. */
 window.chartReadyPromise = (function(){
   const sources = [
+    // 1) copie servie par le serveur de l'app (même domaine : non filtrée par les CDN bloqués)
+    ...(location.protocol.startsWith('http') ? ['/vendor/chart.js'] : []),
     'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js',
     'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
     'https://unpkg.com/chart.js@4.4.4/dist/chart.umd.min.js',
@@ -30,7 +32,7 @@ window.chartReadyPromise = (function(){
   return (async () => {
     for(const src of sources){
       try{
-        await loadScript(src, 8000);
+        await loadScript(src, src.startsWith('/') ? 25000 : 8000);
         if(typeof window.Chart !== 'undefined') return true;
       }catch(e){ /* on tente la source suivante */ }
     }
