@@ -473,7 +473,35 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
             <div class="tray" id="selectionTray"></div>
           </div>
     
-          <div class="panel">
+          <div class="panel" id="discoverPanel">
+        <div class="panel-title">Découvrir de nouveaux fonds</div>
+        <div class="note" style="margin-bottom:10px;">Choisissez un ou plusieurs thèmes, ou tapez vos mots-clés : le site interroge Yahoo Finance et affiche les fonds trouvés avec leurs chiffres. Cochez ceux qui vous intéressent pour les ajouter à votre liste. Yahoo ne fournit pas de liste complète : chaque thème lance plusieurs recherches (une vingtaine de résultats chacune), précisez avec vos mots-clés pour en voir d'autres.</div>
+        <div class="filter-group"><label class="filter-label">Thèmes</label><div class="chip-row" id="discThemes"></div></div>
+        <div class="range-row" style="gap:8px;margin-bottom:10px;">
+          <input class="search-input" id="discKeywords" placeholder="Mots-clés (ex. MSCI World, gold, Air Liquide)" style="flex:1;" onkeydown="if(event.key==='Enter')discoverRun()">
+          <button class="run-btn" id="discBtn" style="width:auto;padding:9px 16px;margin:0;font-size:12.5px;" onclick="discoverRun()">Explorer</button>
+        </div>
+        <div class="filter-group"><label class="filter-label">Type</label><div class="chip-row" id="discTypes"></div></div>
+        <div class="filter-group"><label class="filter-label">Place de cotation</label><div class="chip-row" id="discExch"></div></div>
+        <div class="count" id="discStatus" style="margin:8px 0;"></div>
+        <div id="discFilters" style="display:none;margin-bottom:10px;">
+          <div class="range-row" style="gap:8px;flex-wrap:wrap;">
+            <input class="search-input" id="discQ" placeholder="Filtrer par nom…" style="flex:1;min-width:140px;" oninput="discRender()">
+            <input class="search-input" id="discTer" type="number" step="0.05" min="0" placeholder="TER max %" style="width:105px;" oninput="discRender()">
+            <input class="search-input" id="discVol" type="number" step="1" min="0" placeholder="Vol. max % (début)" style="width:105px;" oninput="discRender()">
+            <input class="search-input" id="discRet" type="number" step="1" placeholder="Rdt min % (début)" style="width:105px;" oninput="discRender()">
+          </div>
+        </div>
+        <div id="discActions" style="display:none;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+          <button class="run-btn" id="discAddBtn" style="width:auto;padding:9px 16px;margin:0;font-size:12.5px;" onclick="discAddChecked()">Ajouter à ma liste</button>
+          <button class="filter-toggle" style="display:inline-flex;" onclick="discToggleAll()">Tout cocher / décocher (affichés)</button>
+        </div>
+        <div class="table-scroll" id="discScroll" style="display:none;">
+          <table><thead id="discHead"></thead><tbody id="discBody"></tbody></table>
+        </div>
+      </div>
+
+      <div class="panel">
             <div class="panel-title">Ajouter un fonds (recherche Yahoo Finance)</div>
             <div class="note" style="margin-bottom:12px;">
               Recherchez un ETF, une action, une obligation… par nom, ISIN ou ticker. Yahoo Finance ne précise pas l'éligibilité PEA ni la disponibilité chez votre courtier : vérifiez-les avant d'acheter.
@@ -488,7 +516,7 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
     
           <div class="panel" id="chartPanel">
                 <div class="panel-title">Cours dans le temps</div>
-                <div class="note" style="margin-bottom:10px;">Cliquez sur le nom d'un fonds dans le tableau pour l'afficher ici, ou utilisez la liste ci-dessous. Plusieurs fonds peuvent être superposés.</div>
+                <div class="note" style="margin-bottom:10px;">Les fonds cochés dans le tableau s'affichent ici. Cliquez sur un nom pour masquer ou réafficher sa courbe (il reste coché dans le tableau), ou ajoutez d'autres courbes avec la liste ci-dessous.</div>
                 <div class="range-row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap;">
                   <select class="search-input" id="chartAddSelect" style="flex:1;min-width:200px;"></select>
                   <button class="run-btn" style="width:auto;padding:9px 16px;margin:0;font-size:12.5px;" onclick="addSelectedToChart()">+ Ajouter au graphique</button>
@@ -496,10 +524,10 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
                 <div class="range-row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap;">
                   <select class="search-input" id="chartRange" style="width:auto;" onchange="onChartRangeChange()">
                     <option value="1y">1 an</option>
-                    <option value="3y" selected>3 ans</option>
+                    <option value="3y">3 ans</option>
                     <option value="5y">5 ans</option>
                     <option value="10y">10 ans</option>
-                    <option value="max">Maximum (chaque fonds depuis son origine)</option>
+                    <option value="max" selected>Depuis le début (chaque fonds depuis son origine)</option>
                   </select>
                   <select class="search-input" id="chartInterval" style="width:auto;" onchange="renderChartPage()">
                     <option value="1d">Quotidien</option>
@@ -520,7 +548,7 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
                 </div>
                 <div class="tray" id="chartTray"></div>
                 <div id="chartWrap" style="margin-top:14px;">
-                  <div class="placeholder">Ajoutez au moins un fonds ci-dessus pour afficher son cours.</div>
+                  <div class="placeholder">Cochez des fonds dans le tableau ci-dessus pour afficher leurs cours.</div>
                 </div>
               </div>
     
@@ -538,9 +566,9 @@ tbody tr.selected{background:rgba(47,215,179,0.06);}
           <select class="search-input" id="optLookback" style="width:auto;" onchange="onOptLookbackChange()">
             <option value="1y">Dernière année</option>
             <option value="3y">3 dernières années</option>
-            <option value="5y" selected>5 dernières années</option>
+            <option value="5y">5 dernières années</option>
             <option value="10y">10 dernières années</option>
-            <option value="max">Maximum (depuis l'origine de chaque fonds)</option>
+            <option value="max" selected>Depuis le début (historique commun maximal)</option>
           </select>
         </div>
         <div class="range-row" style="gap:8px;margin-top:8px;align-items:center;">
@@ -927,6 +955,15 @@ function fmtPct(v, kind){
   const sign = kind!=='vol' && v>=0 ? '+' : '';
   return `<span class="${cls}">${sign}${v.toFixed(1)}%</span>`;
 }
+function metricValue(a, key){
+  const m = /^sharpe_(1y|5y|max)$/.exec(key);
+  if(m){ const r = a['ret_'+m[1]], v = a['vol_'+m[1]]; return (r!=null && v!=null && v>0) ? r/Math.max(v,0.05) : null; }
+  return a[key];
+}
+function ratioCell(a, p){
+  const v = metricValue(a, 'sharpe_'+p);
+  return v==null ? '<span class="num" style="color:var(--text-faint);">—</span>' : `<span class="num">${v.toFixed(2)}</span>`;
+}
 const COLUMN_DEFS = [
   {id:'category',    label:'Zone',                 group:'Identité',       default:true,  sortKey:'category', render:a=>`<span class="cat-badge">${a.category}</span>`},
   {id:'quote_type',  label:'Type',                  group:'Identité',       default:false, sortKey:'quote_type',
@@ -956,38 +993,41 @@ const COLUMN_DEFS = [
   {id:'fundSize',     label:'Encours',                group:'Frais & taille', default:true,  sortKey:'fundSize',
     render:a=> a.fundSize!=null ? `<span class="num">${a.fundSize.toLocaleString('fr-FR')}M€</span>` : '<span class="num" style="color:var(--text-faint);" title="Non trouvé via Yahoo Finance">—</span>'},
   {id:'ret_1y',       label:'Rendement 1 an (CAGR)',  group:'Performance',    default:false, sortKey:'ret_1y',  render:a=>fmtPct(a.ret_1y,'ret')},
-  {id:'ret_3y',       label:'Rendement 3 ans (CAGR)', group:'Performance',    default:true,  sortKey:'ret_3y',  render:a=>fmtPct(a.ret_3y,'ret')},
+  {id:'ret_3y',       label:'Rendement 3 ans (CAGR)', group:'Performance',    default:false,  sortKey:'ret_3y',  render:a=>fmtPct(a.ret_3y,'ret')},
   {id:'ret_5y',       label:'Rendement 5 ans (CAGR)', group:'Performance',    default:false, sortKey:'ret_5y',  render:a=>fmtPct(a.ret_5y,'ret')},
-  {id:'ret_max',      label:'Rendement depuis le début (CAGR)', group:'Performance', default:false, sortKey:'ret_max', render:a=>fmtPct(a.ret_max,'ret')},
+  {id:'ret_max',      label:'Rendement depuis le début (CAGR)', group:'Performance', default:true, sortKey:'ret_max', render:a=>fmtPct(a.ret_max,'ret')},
   {id:'vol_1y',       label:'Volatilité 1 an',        group:'Risque',         default:false, sortKey:'vol_1y',  render:a=>fmtPct(a.vol_1y,'vol')},
-  {id:'vol_3y',       label:'Volatilité 3 ans',       group:'Risque',         default:true,  sortKey:'vol_3y',  render:a=>fmtPct(a.vol_3y,'vol')},
+  {id:'vol_3y',       label:'Volatilité 3 ans',       group:'Risque',         default:false,  sortKey:'vol_3y',  render:a=>fmtPct(a.vol_3y,'vol')},
   {id:'vol_5y',       label:'Volatilité 5 ans',       group:'Risque',         default:false, sortKey:'vol_5y',  render:a=>fmtPct(a.vol_5y,'vol')},
-  {id:'vol_max',      label:'Volatilité depuis le début', group:'Risque',     default:false, sortKey:'vol_max', render:a=>fmtPct(a.vol_max,'vol')},
-  {id:'sharpe',       label:'Rend./Vol. (3 ans)',     group:'Risque',         default:true,  sortKey:'sharpe',
+  {id:'vol_max',      label:'Volatilité depuis le début', group:'Risque',     default:true, sortKey:'vol_max', render:a=>fmtPct(a.vol_max,'vol')},
+  {id:'sharpe',       label:'Rend./Vol. (3 ans)',     group:'Risque',         default:false,  sortKey:'sharpe',
     render:a=>{
       if(a.sharpe==null) return '<span class="num" style="color:var(--text-faint);">—</span>';
       const basisLabel = {'1y':'1 an','max':'depuis le début'}[a.ret_basis];
       const flag = basisLabel ? ` title="Fonds trop récent pour 3 ans d'historique : calculé ${basisLabel} à la place"` : '';
       return `<span class="num"${flag}>${a.sharpe.toFixed(2)}${basisLabel?' *':''}</span>`;
     }},
+  {id:'sharpe_1y',    label:'Rend./Vol. 1 an',        group:'Risque',         default:false, sortKey:'sharpe_1y',   render:a=>ratioCell(a,'1y')},
+  {id:'sharpe_5y',    label:'Rend./Vol. 5 ans',       group:'Risque',         default:false, sortKey:'sharpe_5y',   render:a=>ratioCell(a,'5y')},
+  {id:'sharpe_max',   label:'Rend./Vol. depuis le début', group:'Risque',     default:true,  sortKey:'sharpe_max',  render:a=>ratioCell(a,'max')},
   {id:'sortino_1y',   label:'Sortino 1 an',           group:'Risque',         default:false, sortKey:'sortino_1y', render:a=>a.sortino_1y!=null?`<span class="num">${a.sortino_1y.toFixed(2)}</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
-  {id:'sortino_3y',   label:'Sortino 3 ans',          group:'Risque',         default:true,  sortKey:'sortino_3y', render:a=>a.sortino_3y!=null?`<span class="num">${a.sortino_3y.toFixed(2)}</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
+  {id:'sortino_3y',   label:'Sortino 3 ans',          group:'Risque',         default:false,  sortKey:'sortino_3y', render:a=>a.sortino_3y!=null?`<span class="num">${a.sortino_3y.toFixed(2)}</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
   {id:'sortino_5y',   label:'Sortino 5 ans',          group:'Risque',         default:false, sortKey:'sortino_5y', render:a=>a.sortino_5y!=null?`<span class="num">${a.sortino_5y.toFixed(2)}</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
-  {id:'sortino_max',  label:'Sortino depuis le début', group:'Risque',        default:false, sortKey:'sortino_max', render:a=>a.sortino_max!=null?`<span class="num">${a.sortino_max.toFixed(2)}</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
+  {id:'sortino_max',  label:'Sortino depuis le début', group:'Risque',        default:true, sortKey:'sortino_max', render:a=>a.sortino_max!=null?`<span class="num">${a.sortino_max.toFixed(2)}</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
   {id:'dd_1y',        label:'Max Drawdown 1 an',      group:'Risque',         default:false, sortKey:'dd_1y',   render:a=>a.dd_1y!=null?`<span class="num-vol">${a.dd_1y.toFixed(1)}%</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
-  {id:'dd_3y',        label:'Max Drawdown 3 ans',     group:'Risque',         default:true,  sortKey:'dd_3y',   render:a=>a.dd_3y!=null?`<span class="num-vol">${a.dd_3y.toFixed(1)}%</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
+  {id:'dd_3y',        label:'Max Drawdown 3 ans',     group:'Risque',         default:false,  sortKey:'dd_3y',   render:a=>a.dd_3y!=null?`<span class="num-vol">${a.dd_3y.toFixed(1)}%</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
   {id:'dd_5y',        label:'Max Drawdown 5 ans',     group:'Risque',         default:false, sortKey:'dd_5y',   render:a=>a.dd_5y!=null?`<span class="num-vol">${a.dd_5y.toFixed(1)}%</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
   {id:'dd_max',       label:'Max Drawdown depuis le début', group:'Risque',  default:true,  sortKey:'dd_max',  render:a=>a.dd_max!=null?`<span class="num-vol">${a.dd_max.toFixed(1)}%</span>`:'<span class="num" style="color:var(--text-faint);">—</span>'},
 ];
 function loadColumnPrefs(){
   try{
-    const saved = JSON.parse(localStorage.getItem('columnPrefs')||'null');
+    const saved = JSON.parse(localStorage.getItem('columnPrefs_v2')||'null');
     if(Array.isArray(saved) && saved.length) return new Set(saved.filter(id=>COLUMN_DEFS.some(c=>c.id===id)));
   }catch(e){ /* ignore */ }
   return new Set(COLUMN_DEFS.filter(c=>c.default).map(c=>c.id));
 }
 function saveColumnPrefs(){
-  localStorage.setItem('columnPrefs', JSON.stringify([...state.columns]));
+  localStorage.setItem('columnPrefs_v2', JSON.stringify([...state.columns]));
 }
 
 
@@ -999,7 +1039,7 @@ let state = {
   dist: new Set(['Capitalisant','Distribuant']),
   ccy: new Set(['EUR','USD']),
   selected: new Set(['wld1','us1','eu2','em1']),
-  sort: {key:'ret_3y', dir:-1},
+  sort: {key:'ret_max', dir:-1},
   metric: 'ter',
   objective: 'riskParity',
   targetVol: 12,
@@ -1073,7 +1113,7 @@ function filteredAssets(){
 function sortAssets(list){
   const {key,dir} = state.sort;
   return [...list].sort((a,b)=>{
-    let va=a[key], vb=b[key];
+    let va=metricValue(a,key), vb=metricValue(b,key);
     if(va==null && vb==null) return 0;
     if(va==null) return 1;   // valeurs manquantes toujours en fin de liste
     if(vb==null) return -1;
@@ -1190,7 +1230,7 @@ function renderTable(){
   
   syncTableHScroll('tableScrollWrapLive', 'tableHScrollLive');
   syncTableHScroll('tableScrollWrapNotLive', 'tableHScrollNotLive');
-  try{ renderChartSelect(); updateRestoreBtn(); }catch(e){}
+  try{ renderChartSelect(); updateRestoreBtn(); onTableSelectionChanged(); }catch(e){}
 }
 
 /* Slider horizontal pour naviguer dans le tableau (utile sur mobile où le
@@ -1855,7 +1895,7 @@ function removeFund(id){
     window.__removedBuiltins = (window.__removedBuiltins||[]).concat([a]);
   }
   state.selected.delete(id);
-  if(state.chartFunds) state.chartFunds.delete(id);
+  if(state.chartExtra) state.chartExtra.delete(id); if(state.chartHidden) state.chartHidden.delete(id);
   saveCustomETFs();
   try{ refreshCategoriesUI(); initFilters(); }catch(e){}
   renderTable();
@@ -3375,9 +3415,24 @@ function renderChartSelect(){
   const sel = document.getElementById('chartAddSelect');
   if(!sel) return;
   const current = sel.value;
-  sel.innerHTML = '<option value="">— choisir un fonds à ajouter —</option>' + ASSETS.map(a=>`<option value="${a.id}">${a.name}</option>`).join('');
+  sel.innerHTML = '<option value="">— ajouter une autre courbe —</option>' + ASSETS.map(a=>`<option value="${a.id}">${a.name}</option>`).join('');
   if(current) sel.value = current;
 }
+function ensureChartState(){
+  if(!state.chartExtra) state.chartExtra = new Set();
+  if(!state.chartHidden) state.chartHidden = new Set();
+}
+const CHART_COLORS = ['#2fd7b3','#7c8fff','#f2b85c','#f2617a','#5cc9f2','#c792ea','#9ad65c','#f28c5c'];
+// Fonds proposés au graphique : ceux cochés dans le tableau (avec données) + ceux ajoutés à la main.
+function chartCandidateIds(){
+  ensureChartState();
+  const ids = [];
+  state.selected.forEach(id=>{ const a = ASSETS.find(x=>x.id===id); if(a && isFundLive(a)) ids.push(id); });
+  state.chartExtra.forEach(id=>{ if(!ids.includes(id) && ASSETS.some(x=>x.id===id)) ids.push(id); });
+  return ids;
+}
+function chartVisibleIds(){ return chartCandidateIds().filter(id=>!state.chartHidden.has(id)); }
+function chartColorFor(id){ const k = chartCandidateIds().indexOf(id); return CHART_COLORS[(k<0?0:k) % CHART_COLORS.length]; }
 function addSelectedToChart(){
   const sel = document.getElementById('chartAddSelect');
   if(!sel.value) return;
@@ -3385,29 +3440,77 @@ function addSelectedToChart(){
   sel.value = '';
 }
 function addFundToChart(id){
-  state.chartFunds.add(id);
+  ensureChartState();
+  state.chartHidden.delete(id);
+  if(!state.selected.has(id)) state.chartExtra.add(id);
+  renderChartTray();
+  renderChartPage();
+}
+function toggleChartFund(id){
+  ensureChartState();
+  if(state.chartHidden.has(id)) state.chartHidden.delete(id); else state.chartHidden.add(id);
   renderChartTray();
   renderChartPage();
 }
 function removeFundFromChart(id){
-  state.chartFunds.delete(id);
+  ensureChartState();
+  state.chartExtra.delete(id); state.chartHidden.delete(id);
   renderChartTray();
   renderChartPage();
 }
 function renderChartTray(){
   const tray = document.getElementById('chartTray');
   if(!tray) return;
+  ensureChartState();
   tray.innerHTML = '';
-  if(state.chartFunds.size===0){ tray.innerHTML = '<div class="tray-empty">Aucun fonds sur le graphique pour l\'instant.</div>'; return; }
-  [...state.chartFunds].forEach(id=>{
-    const a = ASSETS.find(x=>x.id===id);
-    if(!a) return;
+  const ids = chartCandidateIds();
+  if(ids.length===0){ tray.innerHTML = '<div class="tray-empty">Cochez des fonds dans le tableau pour afficher leurs cours.</div>'; return; }
+  ids.forEach(id=>{
+    const a = ASSETS.find(x=>x.id===id); if(!a) return;
+    const hidden = state.chartHidden.has(id);
+    const extra = !state.selected.has(id);
     const chip = document.createElement('div');
     chip.className = 'tray-chip';
-    chip.innerHTML = `<span>${a.name}</span><button>×</button>`;
-    chip.querySelector('button').onclick = ()=> removeFundFromChart(id);
+    chip.style.cursor = 'pointer';
+    chip.style.opacity = hidden ? '0.45' : '1';
+    chip.title = hidden ? 'Cliquez pour réafficher la courbe' : 'Cliquez pour masquer la courbe (le fonds reste coché dans le tableau)';
+    chip.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:${chartColorFor(id)};display:inline-block;margin-right:6px;"></span><span style="${hidden?'text-decoration:line-through;':''}">${a.name}</span>${extra?'<button title="Retirer du graphique">×</button>':''}`;
+    chip.onclick = ()=> toggleChartFund(id);
+    const x = chip.querySelector('button');
+    if(x) x.onclick = (e)=>{ e.stopPropagation(); removeFundFromChart(id); };
     tray.appendChild(chip);
   });
+}
+// Le graphique suit la sélection du tableau (regroupe les clics rapprochés).
+let _chartSig = null, _chartTimer = null;
+function onTableSelectionChanged(){
+  const sig = chartCandidateIds().join(',');
+  if(sig === _chartSig) return;
+  _chartSig = sig;
+  clearTimeout(_chartTimer);
+  _chartTimer = setTimeout(()=>{ renderChartTray(); renderChartPage(); }, 250);
+}
+// Cache des courbes : masquer/réafficher une courbe ne redemande rien au serveur.
+const chartCache = new Map();
+let chartRenderSeq = 0;
+async function chartFetchSeries(a, periodParam, interval){
+  const idParam = a.yahooSymbol ? `symbol=${encodeURIComponent(a.yahooSymbol)}` : `isin=${encodeURIComponent(a.isin)}`;
+  const key = `${idParam}|${periodParam}|${interval}`;
+  if(chartCache.has(key)) return chartCache.get(key);
+  const p = (async()=>{
+    try{
+      const res = await fetch(`${currentBackendBase()}/api/history?${idParam}${periodParam}&interval=${interval}`);
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      const data = await res.json();
+      if(data.error || !data.closes || data.closes.length===0) throw new Error(data.error || 'aucune donnée disponible');
+      return { id:a.id, name:a.name, dates:data.dates, closes:data.closes, error:null,
+        rawCurrency:data.raw_currency, convertedToEur:data.converted_to_eur, conversionNote:data.conversion_note };
+    }catch(err){ return { id:a.id, name:a.name, dates:[], closes:[], error:err.message }; }
+  })();
+  chartCache.set(key, p);
+  const val = await p;
+  if(val.error) chartCache.delete(key);
+  return val;
 }
 function onChartRangeChange(){
   // Choisir une durée prédéfinie annule une éventuelle plage de dates personnalisée.
@@ -3427,8 +3530,14 @@ function clearChartDates(){
 async function renderChartPage(){
   const wrap = document.getElementById('chartWrap');
   if(!wrap) return;
-  const ids = [...state.chartFunds];
-  if(ids.length===0){ wrap.innerHTML = '<div class="placeholder">Ajoutez au moins un fonds ci-dessus pour afficher son cours.</div>'; return; }
+  const seq = ++chartRenderSeq;
+  const ids = chartVisibleIds();
+  if(ids.length===0){
+    wrap.innerHTML = chartCandidateIds().length
+      ? '<div class="placeholder">Toutes les courbes sont masquées : cliquez sur un nom ci-dessus pour la réafficher.</div>'
+      : '<div class="placeholder">Cochez des fonds dans le tableau ci-dessus pour afficher leurs cours.</div>';
+    return;
+  }
 
   wrap.innerHTML = '<div class="note">Chargement des historiques de cours…</div>';
   const range = document.getElementById('chartRange').value;
@@ -3446,33 +3555,20 @@ async function renderChartPage(){
       : `Par défaut, la période est fixée par la case ci-dessus (« 3 ans », etc.). Renseignez une date de début et/ou de fin pour la remplacer — la date de fin par défaut est aujourd'hui si laissée vide. Toutes les courbes sont alignées sur la même période, sauf en « Maximum » où chaque fonds démarre à sa date de cotation d'origine.`;
   }
 
-  const seriesList = [];
-  for(const id of ids){
+  const periodParam = useCustomDates
+    ? `${startDate?('&start='+startDate):''}${endDate?('&end='+endDate):''}`
+    : `&range=${range}`;
+  const seriesList = await Promise.all(ids.map(id=>{
     const a = ASSETS.find(x=>x.id===id);
-    if(!a) continue;
-    try{
-      const idParam = a.yahooSymbol ? `symbol=${encodeURIComponent(a.yahooSymbol)}` : `isin=${encodeURIComponent(a.isin)}`;
-      const periodParam = useCustomDates
-        ? `${startDate?('&start='+startDate):''}${endDate?('&end='+endDate):''}`
-        : `&range=${range}`;
-      const res = await fetch(`${base}/api/history?${idParam}${periodParam}&interval=${interval}`);
-      if(!res.ok) throw new Error('HTTP '+res.status);
-      const data = await res.json();
-      if(data.error || !data.closes || data.closes.length===0) throw new Error(data.error || 'aucune donnée disponible');
-      seriesList.push({
-        id, name:a.name, dates:data.dates, closes:data.closes, error:null,
-        rawCurrency: data.raw_currency, convertedToEur: data.converted_to_eur, conversionNote: data.conversion_note,
-      });
-    }catch(err){
-      seriesList.push({id, name:a.name, dates:[], closes:[], error: err.message});
-    }
-  }
+    return a ? chartFetchSeries(a, periodParam, interval) : Promise.resolve({id, name:id, dates:[], closes:[], error:'fonds introuvable'});
+  }));
+  if(seq !== chartRenderSeq) return;   // une mise à jour plus récente a pris le relais
 
   const ok = seriesList.filter(s=>!s.error);
   const failed = seriesList.filter(s=>s.error);
 
   if(ok.length===0){
-    wrap.innerHTML = `<div class="placeholder">Aucune donnée récupérée. ${failed.map(f=>`${f.name} : ${f.error}`).join(' · ')}<br>Vérifiez que le backend répond (voir le champ Backend dans l'onglet Explorer).</div>`;
+    wrap.innerHTML = `<div class="placeholder">Aucune donnée récupérée. ${failed.map(f=>`${f.name} : ${f.error}`).join(' · ')}<br>Vérifiez que le serveur de données répond.</div>`;
     return;
   }
   if(typeof Chart === 'undefined'){
@@ -3482,7 +3578,6 @@ async function renderChartPage(){
 
   const longest = ok.reduce((best,s)=> s.dates.length>best.dates.length ? s : best, ok[0]);
   const labels = longest.dates;
-  const colors = ['#2fd7b3','#7c8fff','#f2b85c','#f2617a','#5cc9f2','#c792ea','#9ad65c','#f28c5c'];
 
   // Toutes les séries sont déjà en EUR (conversion faite par le backend) sauf
   // celles où la conversion a échoué (fx_unavailable côté backend) — on le
@@ -3498,7 +3593,7 @@ async function renderChartPage(){
     }
     const points = s.dates.map((d,idx)=>({x:d, y:values[idx]}));
     const unit = (!normalize && s.rawCurrency && s.rawCurrency!=='EUR' && !s.convertedToEur) ? ` (${s.rawCurrency}, non converti)` : '';
-    return { label:s.name+unit, data:points, borderColor:colors[i%colors.length], backgroundColor:colors[i%colors.length], pointRadius:0, borderWidth:2, tension:0.15, spanGaps:true };
+    return { label:s.name+unit, data:points, borderColor:chartColorFor(s.id), backgroundColor:chartColorFor(s.id), pointRadius:0, borderWidth:2, tension:0.15, spanGaps:true };
   });
 
   wrap.innerHTML = '<div class="chart-box tall"><canvas id="priceChartCanvas"></canvas></div>' +
@@ -4108,6 +4203,250 @@ async function runSuggestions(){
   // Récupère automatiquement les données à l'ouverture (le premier appel peut prendre ~1 min).
   setTimeout(()=>{ window.refreshFromYahoo(); }, 400);
 })();
+</script>
+
+
+<script>
+/* =====================================================================
+   DÉCOUVRIR DE NOUVEAUX FONDS (recherche Yahoo Finance + tableau à cocher)
+   ===================================================================== */
+const DISC_THEMES = [
+  {id:'world', label:'Monde',                  cat:'Monde',               q:['MSCI World','world equity ETF','FTSE All-World','MSCI ACWI']},
+  {id:'us',    label:'États-Unis',             cat:'USA',                 q:['S&P 500','Nasdaq 100','MSCI USA','US equity ETF']},
+  {id:'eu',    label:'Europe',                 cat:'Europe',              q:['Stoxx Europe 600','MSCI Europe','Euro Stoxx 50','Europe equity ETF']},
+  {id:'em',    label:'Émergents & Asie',       cat:'Émergents',           q:['MSCI Emerging Markets','emerging markets ETF','MSCI China','MSCI India','MSCI Japan']},
+  {id:'bond',  label:'Obligations',            cat:'Obligations',         q:['government bond ETF','corporate bond ETF','aggregate bond ETF','euro bond ETF','inflation linked bond']},
+  {id:'gold',  label:'Or & matières premières',cat:'Matières premières',  q:['physical gold','gold ETC','commodities ETF','silver ETC']},
+  {id:'re',    label:'Immobilier',             cat:'Immobilier',          q:['real estate ETF','REIT ETF','property ETF']},
+  {id:'tech',  label:'Technologie & thèmes',   cat:'Thématique',          q:['technology ETF','semiconductor ETF','artificial intelligence ETF','clean energy ETF','cybersecurity ETF']},
+  {id:'div',   label:'Dividendes',             cat:'Dividendes',          q:['dividend ETF','high dividend yield ETF','dividend aristocrats']},
+  {id:'small', label:'Petites capitalisations',cat:'Petites capitalisations', q:['small cap ETF','MSCI small cap']},
+  {id:'cash',  label:'Monétaire',              cat:'Monétaire',           q:['money market ETF','ultra short bond ETF','euro short term ETF']},
+];
+const DISC_TYPE_LABELS = {ETF:'ETF', MUTUALFUND:'Fonds', EQUITY:'Actions'};
+const DISC_EXCH_GROUPS = ['Paris','Allemagne','Amsterdam','Milan','Londres','Suisse','Autres'];
+const DISC_EXCH_MAP = {PAR:'Paris', GER:'Allemagne', FRA:'Allemagne', STU:'Allemagne', AMS:'Amsterdam', MIL:'Milan', LSE:'Londres', IOB:'Londres', EBS:'Suisse'};
+const DISC = {
+  items:[], checked:new Set(), sort:{key:'ret_max', dir:-1}, busy:false,
+  themes:new Set(), types:new Set(['ETF','MUTUALFUND']), exch:new Set(['Paris','Allemagne','Amsterdam','Milan']),
+};
+function discExchGroup(code){ return DISC_EXCH_MAP[code] || 'Autres'; }
+
+function discRenderChips(){
+  function fill(elId, entries, set, onToggle){
+    const el = document.getElementById(elId); if(!el) return;
+    el.innerHTML = '';
+    entries.forEach(([val,label])=>{
+      const c = document.createElement('div');
+      c.className = 'chip' + (set.has(val) ? ' active' : '');
+      c.textContent = label;
+      c.onclick = ()=>{ if(set.has(val)) set.delete(val); else set.add(val); c.classList.toggle('active', set.has(val)); onToggle && onToggle(); };
+      el.appendChild(c);
+    });
+  }
+  fill('discThemes', DISC_THEMES.map(t=>[t.id,t.label]), DISC.themes);
+  fill('discTypes', Object.entries(DISC_TYPE_LABELS), DISC.types);
+  fill('discExch', DISC_EXCH_GROUPS.map(g=>[g,g]), DISC.exch, discRender);
+}
+
+function discBuildAsset(item, r){
+  const vol = Math.max(r.vol, 0.05);
+  const dp = r.dist_policy || '';
+  const a = {
+    id:'disc-'+item.symbol, name:item.name, isin: r.isin || ('CUSTOM-'+item.symbol),
+    category: r.category_hint || item.theme || 'Autre', index:item.name,
+    ter: r.ter!=null ? r.ter : null, fundSize: r.fund_size_million!=null ? r.fund_size_million : null,
+    ret:r.ret, vol, ret_basis:r.ret_basis||'3y', vol_basis:r.vol_basis||'3y',
+    ret_1y:r.ret_1y, vol_1y:r.vol_1y!=null?Math.max(r.vol_1y,0.01):null,
+    ret_3y:r.ret_3y, vol_3y:r.vol_3y!=null?Math.max(r.vol_3y,0.01):null,
+    ret_5y:r.ret_5y, vol_5y:r.vol_5y!=null?Math.max(r.vol_5y,0.01):null,
+    ret_max:r.ret_max, vol_max:r.vol_max!=null?Math.max(r.vol_max,0.01):null,
+    sortino_1y:r.sortino_1y, sortino_3y:r.sortino_3y, sortino_5y:r.sortino_5y, sortino_max:r.sortino_max,
+    dd_1y:r.dd_1y, dd_3y:r.dd_3y, dd_5y:r.dd_5y, dd_max:r.dd_max,
+    inceptionDate:r.inception_date,
+    last_price:r.last_price, last_price_eur:r.last_price_eur, last_price_date:r.last_price_date,
+    nativeCurrency:r.currency, price_currency:r.currency,
+    dist_policy:r.dist_policy, dist_basis:r.dist_basis, quote_type:r.quote_type || item.type,
+    region:{}, currency:'EUR', dist: /^Distribu/i.test(dp) ? 'Distribuant' : 'Capitalisant', custom:true,
+    liveData:true, yahooSymbol:item.symbol, liveAt:new Date(), lastError:null, exchange:item.exchange,
+  };
+  a.sharpe = a.ret/Math.max(a.vol,0.05);
+  return a;
+}
+
+async function discoverRun(){
+  if(DISC.busy) return;
+  const status = document.getElementById('discStatus');
+  const kw = document.getElementById('discKeywords').value.trim();
+  const calls = DISC_THEMES.filter(t=>DISC.themes.has(t.id)).map(t=>({q:t.q.join('|'), theme:t.cat}));
+  if(kw) calls.push({q:kw, theme:null});
+  if(!calls.length){ status.textContent = 'Choisissez au moins un thème ou tapez un mot-clé.'; return; }
+  if(!DISC.types.size){ status.textContent = 'Choisissez au moins un type (ETF, Fonds, Actions).'; return; }
+  DISC.busy = true; document.getElementById('discBtn').disabled = true;
+  DISC.items = []; DISC.checked.clear();
+  status.textContent = 'Recherche sur Yahoo Finance…';
+  try{
+    const base = currentBackendBase();
+    const types = [...DISC.types].join(',');
+    const responses = await Promise.all(calls.map(async c=>{
+      const res = await fetch(`${base}/api/discover?q=${encodeURIComponent(c.q)}&types=${types}&limit=40`);
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      return {theme:c.theme, data:await res.json()};
+    }));
+    const known = new Set(ASSETS.map(a=>a.yahooSymbol).filter(Boolean));
+    const seen = new Set(); let failedQ = 0;
+    responses.forEach(({theme,data})=>{
+      failedQ += data.failed_queries || 0;
+      (data.results||[]).forEach(r=>{
+        if(seen.has(r.symbol) || known.has(r.symbol)) return;
+        seen.add(r.symbol);
+        DISC.items.push({symbol:r.symbol, name:r.name, exchange:r.exchange, type:r.type, theme, status:'pending', asset:null});
+      });
+    });
+    // On charge d'abord les fonds des places cochées : ce sont ceux qu'on affichera.
+    DISC.items.sort((p,q)=> (DISC.exch.has(discExchGroup(q.exchange))?1:0) - (DISC.exch.has(discExchGroup(p.exchange))?1:0));
+    DISC.items = DISC.items.slice(0, 60);
+    if(!DISC.items.length){
+      status.textContent = failedQ ? 'Yahoo Finance n’a pas répondu pour cette recherche. Réessayez dans un instant.' : 'Aucun nouveau fonds trouvé (ceux déjà dans votre liste sont masqués). Essayez d’autres mots-clés.';
+      DISC.busy = false; document.getElementById('discBtn').disabled = false; discRender(); return;
+    }
+    discRender();
+    const todo = DISC.items.filter(it=>DISC.exch.has(discExchGroup(it.exchange)));
+    const rest = DISC.items.filter(it=>!DISC.exch.has(discExchGroup(it.exchange)));
+    rest.forEach(it=>{ it.status = 'skipped'; });
+    let done = 0;
+    for(let i=0;i<todo.length;i+=8){
+      const chunk = todo.slice(i, i+8);
+      status.textContent = `Chargement des chiffres : ${done} / ${todo.length}…`;
+      try{
+        const res = await fetch(base + '/api/metrics/batch', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({items: chunk.map(it=>({key:it.symbol, symbol:it.symbol}))}),
+        });
+        if(!res.ok) throw new Error('HTTP '+res.status);
+        const data = await res.json();
+        const byKey = {}; (data.results||[]).forEach(r=>{ byKey[r.key] = r; });
+        chunk.forEach(it=>{
+          const r = byKey[it.symbol];
+          if(r && !r.error && r.ret!=null && r.vol!=null && r.last_price!=null){ it.asset = discBuildAsset(it, r); it.status = 'ok'; }
+          else it.status = 'err';
+        });
+      }catch(err){ chunk.forEach(it=>{ it.status = 'err'; }); }
+      done += chunk.length;
+      discRender();
+    }
+    discFinishStatus();
+  }catch(err){
+    status.textContent = `Recherche impossible (${err.message}). Vérifiez que le serveur de données répond.`;
+  }
+  DISC.busy = false; document.getElementById('discBtn').disabled = false;
+}
+function discFinishStatus(){
+  const ok = DISC.items.filter(i=>i.status==='ok').length;
+  const err = DISC.items.filter(i=>i.status==='err').length;
+  const skipped = DISC.items.filter(i=>i.status==='skipped').length;
+  document.getElementById('discStatus').textContent = `${ok} fonds avec chiffres` + (err ? `, ${err} sans données (masqués)` : '') + (skipped ? `, ${skipped} sur d’autres places (cochez la place voulue puis relancez)` : '') + '.';
+}
+
+function discVisibleItems(){
+  const q = (document.getElementById('discQ').value || '').trim().toLowerCase();
+  const terMax = numOrNull(document.getElementById('discTer').value);
+  const volMax = numOrNull(document.getElementById('discVol').value);
+  const retMin = numOrNull(document.getElementById('discRet').value);
+  let rows = DISC.items.filter(it=>it.status==='ok' && DISC.exch.has(discExchGroup(it.exchange)));
+  rows = rows.filter(it=>{
+    const a = it.asset;
+    if(q && !(a.name.toLowerCase().includes(q) || it.symbol.toLowerCase().includes(q))) return false;
+    if(terMax!=null && a.ter!=null && a.ter>terMax) return false;
+    const vol = a.vol_max!=null ? a.vol_max : a.vol, ret = a.ret_max!=null ? a.ret_max : a.ret;
+    if(volMax!=null && vol>volMax) return false;
+    if(retMin!=null && ret<retMin) return false;
+    return true;
+  });
+  const key = DISC.sort.key, dir = DISC.sort.dir;
+  rows.sort((p,q2)=>{
+    const va = key==='name' ? p.asset.name.toLowerCase() : metricValue(p.asset,key), vb = key==='name' ? q2.asset.name.toLowerCase() : metricValue(q2.asset,key);
+    if(va==null && vb==null) return 0; if(va==null) return 1; if(vb==null) return -1;
+    return (va<vb ? -1 : va>vb ? 1 : 0) * dir;
+  });
+  return rows;
+}
+function discRender(){
+  const scroll = document.getElementById('discScroll');
+  if(!scroll) return;
+  const hasAny = DISC.items.some(i=>i.status==='ok');
+  document.getElementById('discFilters').style.display = hasAny ? 'block' : 'none';
+  document.getElementById('discActions').style.display = hasAny ? 'flex' : 'none';
+  scroll.style.display = hasAny ? 'block' : 'none';
+  if(!hasAny) return;
+  const rows = discVisibleItems();
+  const cols = COLUMN_DEFS.filter(c=>state.columns.has(c.id) && c.id!=='source');
+  const head = document.getElementById('discHead');
+  let h = '<tr><th></th><th data-sort="name">Fonds</th>';
+  cols.forEach(c=>{ h += `<th ${c.sortKey?`data-sort="${c.sortKey}"`:''}>${c.label}</th>`; });
+  head.innerHTML = h + '</tr>';
+  head.querySelectorAll('th[data-sort]').forEach(th=>{
+    th.classList.toggle('sorted', th.getAttribute('data-sort')===DISC.sort.key);
+    th.addEventListener('click', ()=>{
+      const k = th.getAttribute('data-sort');
+      if(DISC.sort.key===k) DISC.sort.dir *= -1; else DISC.sort = {key:k, dir:-1};
+      discRender();
+    });
+  });
+  const body = document.getElementById('discBody');
+  body.innerHTML = '';
+  rows.forEach(it=>{
+    const a = it.asset;
+    const tr = document.createElement('tr');
+    tr.className = DISC.checked.has(it.symbol) ? 'selected' : '';
+    let r = `<td class="checkbox-cell"><input type="checkbox" class="chk" data-sym="${esc(it.symbol)}" ${DISC.checked.has(it.symbol)?'checked':''}></td>`;
+    r += `<td><div class="name-cell"><b>${esc(a.name)}</b><span class="isin">${esc(it.symbol)} · ${esc(it.exchange||'—')} · ${esc(DISC_TYPE_LABELS[it.type]||it.type)}</span></div></td>`;
+    cols.forEach(c=>{ r += `<td>${c.render(a)}</td>`; });
+    tr.innerHTML = r;
+    body.appendChild(tr);
+  });
+  body.querySelectorAll('.chk').forEach(chk=>{
+    chk.addEventListener('change', e=>{
+      const sym = e.target.getAttribute('data-sym');
+      if(e.target.checked) DISC.checked.add(sym); else DISC.checked.delete(sym);
+      e.target.closest('tr').classList.toggle('selected', e.target.checked);
+      discUpdateAddBtn();
+    });
+  });
+  discUpdateAddBtn();
+  if(!DISC.busy) discFinishStatus();
+}
+function discUpdateAddBtn(){
+  const n = DISC.items.filter(it=>DISC.checked.has(it.symbol) && it.asset).length;
+  const btn = document.getElementById('discAddBtn');
+  btn.textContent = n ? `Ajouter ${n} fonds à ma liste` : 'Ajouter à ma liste';
+  btn.disabled = !n;
+}
+function discToggleAll(){
+  const rows = discVisibleItems();
+  const allOn = rows.length && rows.every(it=>DISC.checked.has(it.symbol));
+  rows.forEach(it=>{ if(allOn) DISC.checked.delete(it.symbol); else DISC.checked.add(it.symbol); });
+  discRender();
+}
+function discAddChecked(){
+  const picked = DISC.items.filter(it=>DISC.checked.has(it.symbol) && it.asset);
+  if(!picked.length) return;
+  picked.forEach((it,k)=>{
+    const na = Object.assign({}, it.asset, { id:'custom-' + it.symbol.replace(/[^a-zA-Z0-9]/g,'') + '-' + Date.now() + k });
+    ASSETS.push(na);
+  });
+  DISC.items = DISC.items.filter(it=>!DISC.checked.has(it.symbol));
+  DISC.checked.clear();
+  saveCustomETFs();
+  refreshCategoriesUI();
+  picked.forEach(it=>state.cats.add(it.asset.category));
+  initFilters();
+  renderTable();
+  try{ renderHero(); }catch(e){}
+  discRender();
+  document.getElementById('discStatus').textContent = `${picked.length} fonds ajoutés à votre liste (visibles dans le tableau « 1 · Mes fonds »).`;
+}
+discRenderChips();
 </script>
 
 </body>

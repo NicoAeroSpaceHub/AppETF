@@ -584,6 +584,51 @@ def search_funds(q: str):
     return {"results": results}
 
 
+@app.get("/api/discover")
+def discover_funds(q: str, types: str = "ETF,MUTUALFUND", limit: int = 40):
+    """Explore Yahoo Finance : plusieurs recherches (séparées par « | » dans `q`)
+    lancées en parallèle, résultats fusionnés et dédoublonnés. Yahoo n'offre pas de
+    liste complète de fonds : chaque recherche renvoie une vingtaine de résultats au
+    plus, d'où l'intérêt de multiplier les mots-clés. Ne renvoie que l'identité des
+    fonds (symbole, nom, place, type) ; les chiffres se chargent ensuite via
+    /api/metrics/batch."""
+    queries = [x.strip() for x in q.split("|") if x.strip()][:8]
+    allowed = {t.strip().upper() for t in types.split(",") if t.strip()} or {"ETF", "MUTUALFUND"}
+    limit = max(1, min(limit, 80))
+
+    def run(query: str) -> list:
+        try:
+            r = requests.get(
+                "https://query2.finance.yahoo.com/v1/finance/search",
+                params={"q": query, "quotesCount": 20, "newsCount": 0, "listsCount": 0},
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=8,
+            )
+            r.raise_for_status()
+            return r.json().get("quotes", [])
+        except Exception:
+            return []
+
+    merged: dict = {}
+    errors = 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for quotes in pool.map(run, queries):
+            if not quotes:
+                errors += 1
+            for item in quotes:
+                qtype = (item.get("quoteType") or "").upper()
+                sym = item.get("symbol")
+                if not sym or qtype not in allowed or sym in merged:
+                    continue
+                merged[sym] = {
+                    "symbol": sym,
+                    "name": item.get("longname") or item.get("shortname") or sym,
+                    "exchange": item.get("exchange"),
+                    "type": qtype,
+                }
+    return {"results": list(merged.values())[:limit], "queries": len(queries), "failed_queries": errors}
+
+
 @app.get("/api/metrics-by-symbol")
 def metrics_by_symbol(symbol: str):
     """Comme /api/metrics mais à partir d'un ticker Yahoo Finance déjà
